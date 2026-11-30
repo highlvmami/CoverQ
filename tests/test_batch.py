@@ -115,3 +115,13 @@ def test_import_failure_is_env_error():
     sample = CodeSample("x", "from olmayan_paket import y\n\ndef f(a):\n    return y(a)\n")
     res = evaluate_sample("X", sample, episodes=10, with_mutation=False)
     assert res.status == "env_error" and "olmayan_paket" in res.error
+
+
+def test_table_dataset_falls_back_to_unique_id(tmp_path):
+    from batch.datasets import same_instance
+    path = tmp_path / "veri.jsonl"
+    rows = [{"instance_id": "a__a-1", "id": "a__a-1-7", "code_src": ABS_SRC},
+            {"instance_id": "a__a-1", "id": "a__a-1-8", "code_src": ABS_SRC}]
+    path.write_text("\n".join(json.dumps(r) for r in rows))
+    assert [s.task_id for s in load_table_dataset(path)] == ["a__a-1-7", "a__a-1-8"]
+    assert same_instance("a__a-1-7", "a__a-1") and not same_instance("a__a-12-7", "a__a-1")

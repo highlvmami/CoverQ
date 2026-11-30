@@ -115,15 +115,35 @@ def _rows_from_file(path: Path) -> list[dict]:
     return data if isinstance(data, list) else data.get("data", data.get("rows", []))
 
 
+def _unique_id_keys(rows: list[dict]) -> tuple[str, ...]:
+    """Satırları tekil ayıran ilk kimlik alanını öne alır.
+
+    TestGenEval'de aynı ``instance_id`` birden çok dosyada geçer (1210 satır, 1155
+    instance); o durumda tekil olan ``id`` alanı kullanılır.
+    """
+    for key in _ID_KEYS:
+        values = [r.get(key) for r in rows]
+        if all(isinstance(v, str) and v for v in values) and len(set(values)) == len(values):
+            return (key, *[k for k in _ID_KEYS if k != key])
+    return _ID_KEYS
+
+
+def same_instance(sample_id: str, other_id: str) -> bool:
+    """``django__django-17087-15`` ile ``django__django-17087`` aynı instance'tır."""
+    return sample_id == other_id or sample_id.startswith(other_id + "-") \
+        or other_id.startswith(sample_id + "-")
+
+
 def load_table_dataset(path: str | Path, limit: int | None = None) -> list[CodeSample]:
     """TestGenEval biçimli (kaynak + test alanlı) tablo dosyasını yükler."""
     rows = _rows_from_file(Path(path))
+    id_keys = _unique_id_keys(rows)
     samples: list[CodeSample] = []
     for i, row in enumerate(rows):
         source = _pick(row, _SOURCE_KEYS)
         if not source:
             continue
-        sample_id = _pick(row, _ID_KEYS) or f"satir_{i}"
+        sample_id = _pick(row, id_keys) or f"satir_{i}"
         samples.append(CodeSample(task_id=str(sample_id), source=source,
                                   test_code=_pick(row, _TEST_KEYS),
                                   module_path=_pick(row, _PATH_KEYS)))

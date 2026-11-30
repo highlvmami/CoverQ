@@ -46,8 +46,11 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("coverq").setLevel("WARNING")
     samples = load_dataset(args.dataset, args.path, args.limit)
     if args.exclude:
+        from batch.datasets import same_instance
         skip = {s.task_id for s in load_dataset(args.exclude)}
-        samples = [s for s in samples if s.task_id not in skip]
+        # Geliştirme setindeki instance'lar ana deneyde kullanılmaz (veri sızıntısı olmasın).
+        samples = [s for s in samples
+                   if s.task_id not in skip and not any(same_instance(s.task_id, k) for k in skip)]
     if args.sample and args.sample < len(samples):
         from core.config import Config
         samples = random.Random(Config().random_seed).sample(samples, args.sample)

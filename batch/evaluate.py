@@ -176,6 +176,13 @@ def evaluate_sample(dataset: str, sample: CodeSample, episodes: int | None = Non
     return res
 
 
+def _init_worker(level: int) -> None:
+    """Alt süreçler ana süreçteki log seviyesini kullanır."""
+    import logging
+    get_logger("batch")  # log yöneticisini kurar
+    logging.getLogger("coverq").setLevel(level)
+
+
 def evaluate_dataset(dataset: str, samples: list[CodeSample], workers: int = 4,
                      episodes: int | None = None, with_mutation: bool = True,
                      callback=None) -> list[SampleResult]:
@@ -185,7 +192,10 @@ def evaluate_dataset(dataset: str, samples: list[CodeSample], workers: int = 4,
     # her örnek ayrı süreçte değerlendirilir.
     ctx = multiprocessing.get_context("spawn")
     workers = max(1, min(workers, len(samples) or 1))
-    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
+    import logging
+    level = logging.getLogger("coverq").getEffectiveLevel()
+    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx,
+                             initializer=_init_worker, initargs=(level,)) as pool:
         futures = {pool.submit(evaluate_sample, dataset, s, episodes, with_mutation): s
                    for s in samples}
         for future in as_completed(futures):
