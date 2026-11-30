@@ -28,6 +28,11 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 <p align="center"><sub>Sol: seçilen fonksiyonun kodu ve kontrol akış grafiği. Sağ: modül ve fonksiyon bazında metrikler.</sub></p>
 
 <p align="center">
+  <img src="docs/screenshots/ui-coverage.png" width="80%" alt="Arayüz: cover rate, test sonuçları ve satır kapsamı">
+</p>
+<p align="center"><sub>Cover rate sekmesi: kod ve testler ayrı süreçte çalıştırılır; kapsanan satırlar yeşil, kapsanmayanlar kırmızı.</sub></p>
+
+<p align="center">
   <img src="docs/screenshots/us1-cfg.png" width="42%" alt="HumanEval/0 için kontrol akış grafiği">
 </p>
 <p align="center"><sub><code>HumanEval/0</code> için kontrol akış grafiği: döngüler turuncu, koşullar sarı, geri dönüş kenarları kesikli.</sub></p>
@@ -37,7 +42,7 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 </p>
 <p align="center"><sub>Aynı fonksiyonun soyut sözdizimi ağacı (AST).</sub></p>
 
-> Cover rate, mutation score ve toplu rapor görüntüleri ilgili adımlar tamamlandıkça eklenecek.
+> RL, mutation score ve toplu rapor görüntüleri ilgili adımlar tamamlandıkça eklenecek.
 
 ## Özellikler
 
@@ -45,6 +50,7 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 |---|---|---|
 | **US1** | Koddan AST ve kontrol akış grafiği (CFG) üretip çizme | ✅ |
 | **US2** | 27 kod metriği: LOC, LLOC, SLOC, yorum ve boş satır, cyclomatic complexity (toplam, ortalama, en yüksek), iç içe geçme derinliği, parametre sayısı, 11 Halstead değeri, maintainability index; fonksiyon bazında tablo ve CSV | ✅ |
+| | Cover rate: proje ve test kodu pytest + coverage.py ile ayrı süreçte çalışır; satır ve dal kapsamı, test sayısı, geçen/kalan testler; import hatası, sözdizimi hatası ve zaman aşımı yakalanır | ✅ |
 | **US3** | Q-learning ajanı ile aday girdi havuzundan test seçimi; ödül yeni kapsanan satırlara bağlı | ⏳ |
 | **US4** | Proje ve test kodu yükleme, cover rate ve test sayısını gösteren arayüz | ⏳ |
 | **US5** | Mutation score, test çalışma süresi ve compilation rate | ⏳ |
@@ -107,7 +113,7 @@ Arayüzü başlat:
 streamlit run ui/app.py
 ```
 
-Kenar çubuğundan bir HumanEval problemi seç, bir `.py` dosyası yükle ya da kodu yapıştır. **Graph** sekmesi fonksiyon başına kontrol akış grafiğini ve AST'yi, **Metrikler** sekmesi tüm metrikleri gösterir ve CSV olarak indirmeye izin verir.
+Kenar çubuğundan bir HumanEval problemi seç, bir `.py` dosyası yükle ya da kodu yapıştır. **Graph** sekmesi fonksiyon başına kontrol akış grafiğini ve AST'yi, **Metrikler** sekmesi tüm metrikleri gösterir ve CSV olarak indirmeye izin verir. **Cover rate** sekmesinde test dosyalarını yükleyip ya da yapıştırıp (HumanEval problemlerinde kendi testi hazır gelir) **Testleri çalıştır** ile kapsamı ölçersin. Testler kaynak kodu `solution` modülü olarak (yüklenen dosyada dosyanın adıyla) içe aktarır.
 
 Komut satırından HumanEval'deki bir problemin ya da kendi dosyanın grafiğini çiz:
 
@@ -133,7 +139,8 @@ pytest
 | `core/singleton.py` | Thread-safe Singleton metasınıfı |
 | `core/config.py` | Ayarlar: RL hiperparametreleri, zaman aşımı, veri seti rolleri |
 | `core/logger.py` | Konsol ve `logs/coverq.log` için ortak logger |
-| `core/datasets.py` | HumanEval ve tek dosya yükleyicileri |
+| `core/datasets.py` | HumanEval ve tek dosya yükleyicileri, HumanEval testini pytest'e çevirme |
+| `core/runner.py` | pytest + coverage.py çalıştırıcısı, cover rate ve test sonuçları |
 | `graph/cfg_builder.py` | Fonksiyon başına kontrol akış grafiği |
 | `graph/ast_graph.py` | AST ağacını networkx grafiğine çevirme |
 | `graph/visualize.py` | CFG ve AST çizimi |

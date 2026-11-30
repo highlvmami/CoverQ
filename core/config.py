@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Any
@@ -32,7 +33,7 @@ class RunnerSettings:
     """Kullanıcı kodu ve testlerini çalıştırma ayarları."""
 
     timeout_seconds: int = 30
-    python_executable: str = "python"
+    python_executable: str = sys.executable  # uygulamayı çalıştıran yorumlayıcı
 
 
 @dataclass

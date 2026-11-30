@@ -24,3 +24,12 @@ def test_app_reports_syntax_error():
     at.sidebar.text_area[0].input("def f(:\n    pass\n").run()
     assert not at.exception
     assert any("ayrıştırılamadı" in e.value for e in at.error)
+
+
+def test_coverage_tab_runs_humaneval_test():
+    at = _app()
+    at.button[0].click().run()
+    assert not at.exception
+    values = {m.label: m.value for m in at.metric}
+    assert values["Cover rate"] == "%100.0"
+    assert values["Test sayısı"] == "1"

@@ -57,3 +57,16 @@ def load_source_file(path: str | Path) -> CodeSample:
     """Kullanıcının yüklediği tek bir .py dosyasını okur."""
     path = Path(path)
     return CodeSample(task_id=path.name, source=path.read_text(encoding="utf-8"))
+
+
+def humaneval_pytest(sample: CodeSample, module: str = "solution") -> str:
+    """HumanEval'in ``check(candidate)`` testini pytest'in çalıştırabileceği dosyaya çevirir."""
+    if not sample.test_code or not sample.entry_point:
+        raise ValueError(f"{sample.task_id} için test kodu yok.")
+    return (
+        f"from {module} import *  # noqa: F401,F403\n"
+        f"from {module} import {sample.entry_point}\n\n"
+        f"{sample.test_code}\n\n"
+        f"def test_{sample.entry_point}():\n"
+        f"    check({sample.entry_point})\n"
+    )
