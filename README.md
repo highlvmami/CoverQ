@@ -14,13 +14,14 @@
 </p>
 
 <p>
-  <a href="https://github.com/highlvmami/CoverQ/releases/latest/download/CoverQ-windows.zip">
-    <img src="https://img.shields.io/badge/Windows%20i%C3%A7in%20indir-CoverQ.exe-3B5BDB?style=for-the-badge&logo=windows&logoColor=white" alt="Windows için indir">
+  <a href="https://github.com/highlvmami/CoverQ/releases/latest/download/CoverQ-Setup.exe">
+    <img src="https://img.shields.io/badge/Windows%20i%C3%A7in%20indir-CoverQ--Setup.exe-3B5BDB?style=for-the-badge&logo=windows&logoColor=white" alt="Windows için indir">
   </a>
   <br>
   <a href="https://github.com/highlvmami/CoverQ/releases/latest"><img src="https://img.shields.io/github/v/release/highlvmami/CoverQ?label=s%C3%BCr%C3%BCm&color=3B5BDB" alt="Son sürüm"></a>
 </p>
-<sub>Zip'i açıp <code>CoverQ.exe</code>'yi çalıştırın. Kurulum gerekmez, uygulama açılışta kendini günceller.</sub>
+<sub>Kurulum sihirbazını çalıştırın; son sürümü indirir, kurar ve kısayolları oluşturur. Uygulama açılışta kendini günceller.<br>
+Kurulumsuz kullanım: <a href="https://github.com/highlvmami/CoverQ/releases/latest/download/CoverQ-windows.zip">CoverQ-windows.zip</a></sub>
 
 </div>
 
@@ -198,13 +199,18 @@ pip install -r requirements.txt
 
 ### Masaüstü uygulaması (Windows)
 
-[Releases](https://github.com/highlvmami/CoverQ/releases/latest) sayfasından `CoverQ-windows.zip` dosyasını indirip açın ve `CoverQ.exe`'yi çalıştırın. Python kurmak gerekmez; uygulama kendi penceresinde açılır.
+[CoverQ-Setup.exe](https://github.com/highlvmami/CoverQ/releases/latest/download/CoverQ-Setup.exe) kurulum sihirbazını indirip çalıştırın. Python kurmak ya da yönetici izni vermek gerekmez; uygulama kendi penceresinde açılır.
+
+- **Kurulum sihirbazı:** GitHub'daki son sürümü (sürüm, tarih, boyut) gösterir, kurulum klasörünü (varsayılan `%LOCALAPPDATA%\Programs\CoverQ`) ve kısayolları sorar. İndirme hız ve kalan süreyle izlenir; açılan her dosya adı, klasörü, türü, boyutu ve sıkıştırılmış boyutuyla listelenir (aranabilir, sıralanabilir). Sonunda türlere göre dağılım ve toplamlar gösterilir; liste kurulum klasöründe `kurulum.json` olarak saklanır. Uygulama Windows "Uygulamalar" listesine eklenir ve oradan ya da `Kaldir.cmd` ile kaldırılabilir.
+- **Kurulumsuz:** `CoverQ-windows.zip` dosyasını açıp `CoverQ.exe`'yi çalıştırın.
+
+<p align="center"><img src="docs/screenshots/kurulum-sihirbazi.png" width="49%" alt="Kurulum sihirbazı: indirilen dosyaların listesi"> <img src="docs/screenshots/kurulum-bitti.png" width="49%" alt="Kurulum sihirbazı: özet"></p>
 
 - **Otomatik güncelleme:** Uygulama her açılışta GitHub'daki son sürümü denetler. Daha yeni bir sürüm varsa indirir, kendini günceller ve yeniden başlar. İnternet yoksa mevcut sürümle açılır.
 - Raporlar ve loglar `Kullanıcı klasörü\CoverQ` altına yazılır.
 - Kaynak koddan pencereli sürümü çalıştırmak için: `pip install -r requirements-desktop.txt` ve `python -m desktop` (kaynak koddan çalışırken güncelleme `git pull` ile yapılır).
 
-Yeni sürüm yayınlamak için `core/version.py` içindeki sürümü artırıp (ör. `1.0.1`) main'e gönderin. GitHub Actions Windows paketini derler, test eder ve `v1.0.1` sürümü olarak yayınlar; kurulu uygulamalar bir sonraki açılışta güncellenir.
+Yeni sürüm yayınlamak için `core/version.py` içindeki sürümü artırıp (ör. `1.0.1`) main'e gönderin. GitHub Actions Windows paketini ve kurulum sihirbazını derler, test eder ve `v1.0.1` sürümü olarak yayınlar; kurulu uygulamalar bir sonraki açılışta güncellenir.
 
 ### Kaynak koddan
 

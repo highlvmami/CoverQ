@@ -19,7 +19,6 @@ import runpy
 import socket
 import subprocess
 import sys
-import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -218,7 +217,6 @@ def main(argv: list[str] | None = None) -> int:
         if wait_healthy(port, proc):
             webbrowser.open(f"http://127.0.0.1:{port}")
         return proc.wait()
-    threading.current_thread().name = "CoverQ"
     return run_window()
 
 

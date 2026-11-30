@@ -67,3 +67,14 @@ def test_server_command_points_to_app():
     assert cmd[1:4] == ["-m", "streamlit", "run"]
     assert cmd[4].endswith(str(Path("ui") / "app.py"))
     assert "8765" in cmd
+
+
+def test_window_runs_on_main_thread(monkeypatch):
+    # pywebview yalnızca adı "MainThread" olan iş parçacığında çalışır.
+    import threading
+    seen = {}
+    monkeypatch.setattr(desktop_main, "FROZEN", False)
+    monkeypatch.setattr(desktop_main, "run_window",
+                        lambda: seen.setdefault("name", threading.current_thread().name) and 0)
+    desktop_main.main(["CoverQ.exe"])
+    assert seen["name"] == "MainThread"

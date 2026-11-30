@@ -58,6 +58,9 @@ jobs:
           "$exe" -m pytest --version
           "$exe" -c "from batch.overview import analyze_sample; from core.datasets import get_humaneval; a = analyze_sample(get_humaneval(0), episodes=30); assert a.score == 100, [(s.name, s.status, s.detail) for s in a.steps]"
 
+      - name: Kurulum sihirbazı
+        run: pyinstaller Setup.spec --noconfirm
+
       - name: Zip
         shell: pwsh
         run: Compress-Archive -Path dist/CoverQ -DestinationPath CoverQ-windows.zip
@@ -65,7 +68,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: CoverQ-windows
-          path: CoverQ-windows.zip
+          path: |
+            CoverQ-windows.zip
+            dist/CoverQ-Setup.exe
 
       - name: Sürümü yayınla
         if: steps.version.outputs.exists == 'false'
@@ -73,7 +78,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.version.outputs.tag }}" CoverQ-windows.zip \
+          gh release create "${{ steps.version.outputs.tag }}" CoverQ-windows.zip dist/CoverQ-Setup.exe \
             --target "$GITHUB_SHA" \
             --title "CoverQ ${{ steps.version.outputs.tag }}" \
-            --notes "Windows masaüstü uygulaması. CoverQ-windows.zip dosyasını indirip açın ve CoverQ.exe'yi çalıştırın. Kurulu uygulamalar açılışta bu sürüme kendiliğinden güncellenir."
+            --notes "Windows masaüstü uygulaması. Önerilen: CoverQ-Setup.exe kurulum sihirbazını indirip çalıştırın; en güncel sürümü indirip kurar ve kısayolları oluşturur. Alternatif: CoverQ-windows.zip dosyasını açıp CoverQ.exe'yi çalıştırın. Kurulu uygulamalar açılışta bu sürüme kendiliğinden güncellenir."
