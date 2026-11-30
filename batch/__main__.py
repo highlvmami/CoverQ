@@ -3,15 +3,18 @@
 Örnek:
     python -m batch HumanEval --limit 20
     python -m batch TestGenEvalLite --path data/raw/TestGenEvalLite/test.parquet
+    python -m batch TestGenEval --out reports/tge --resume   # yarıda kalan koşuya devam
     python -m batch --list
 """
 from __future__ import annotations
 
 import argparse
+import json
 import logging
+from pathlib import Path
 
 from batch.datasets import list_datasets, load_dataset
-from batch.evaluate import evaluate_dataset
+from batch.evaluate import SampleResult, evaluate_dataset
 from batch.report import save_report
 
 
@@ -24,6 +27,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--episodes", type=int, help="RL eğitim episode sayısı")
     parser.add_argument("--no-mutation", action="store_true", help="Mutation testini atla")
     parser.add_argument("--out", help="Rapor klasörü")
+    parser.add_argument("--resume", action="store_true",
+                        help="--out klasöründeki ara sonuçlardan devam et")
     parser.add_argument("--list", action="store_true", help="Veri setlerini listele")
     args = parser.parse_args(argv)
 
@@ -37,12 +42,39 @@ def main(argv: list[str] | None = None) -> int:
     samples = load_dataset(args.dataset, args.path, args.limit)
     print(f"{args.dataset}: {len(samples)} örnek değerlendiriliyor...")
 
-    def progress(done: int, total: int, result) -> None:
-        print(f"\r  {done}/{total}  {result.sample_id[:40]:<40}", end="", flush=True)
+    # Her biten örnek ara sonuç dosyasına yazılır; koşu yarıda kalırsa --resume ile
+    # yalnızca kalan örnekler değerlendirilir.
+    checkpoint = Path(args.out) / "ara_sonuclar.jsonl" if args.out else None
+    done: list[SampleResult] = []
+    if args.resume:
+        if checkpoint is None:
+            parser.error("--resume için --out gerekli")
+        if checkpoint.exists():
+            for line in checkpoint.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    done.append(SampleResult(**json.loads(line)))
+        finished = {r.sample_id for r in done}
+        samples_left = [s for s in samples if s.task_id not in finished]
+        print(f"  {len(done)} örnek daha önce bitmiş, {len(samples_left)} örnek kaldı.")
+    else:
+        samples_left = samples
+        if checkpoint and checkpoint.exists():
+            checkpoint.unlink()
+    if checkpoint:
+        checkpoint.parent.mkdir(parents=True, exist_ok=True)
 
-    results = evaluate_dataset(args.dataset, samples, workers=args.workers,
-                               episodes=args.episodes, with_mutation=not args.no_mutation,
-                               callback=progress)
+    def progress(count: int, total: int, result) -> None:
+        if checkpoint:
+            with open(checkpoint, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(result.as_row(), ensure_ascii=False) + "\n")
+        print(f"\r  {len(done) + count}/{len(samples)}  {result.sample_id[:40]:<40}",
+              end="", flush=True)
+
+    new_results = evaluate_dataset(args.dataset, samples_left, workers=args.workers,
+                                   episodes=args.episodes, with_mutation=not args.no_mutation,
+                                   callback=progress)
+    order = {s.task_id: i for i, s in enumerate(samples)}
+    results = sorted([*done, *new_results], key=lambda r: order.get(r.sample_id, 0))
     print()
     paths = save_report(results, args.out)
     from batch.report import summarize
