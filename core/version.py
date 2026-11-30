@@ -1,3 +1,7 @@
-"""Uygulama sürümü. GitHub'da yayınlanan sürüm etiketiyle (v1.0.0) aynı tutulur."""
+"""Uygulama sürümü.
+
+Bu sayı main dalında değiştiğinde GitHub Actions Windows paketini derleyip
+``v<sürüm>`` olarak yayınlar; masaüstü uygulaması açılışta bu sürümle karşılaştırır.
+"""
 __version__ = "1.0.0"
 REPOSITORY = "highlvmami/CoverQ"
