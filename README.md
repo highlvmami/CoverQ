@@ -187,6 +187,18 @@ pip install -r requirements.txt
 
 ## Kullanım
 
+### Masaüstü uygulaması (Windows)
+
+[Releases](https://github.com/highlvmami/CoverQ/releases/latest) sayfasından `CoverQ-windows.zip` dosyasını indirip açın ve `CoverQ.exe`'yi çalıştırın. Python kurmak gerekmez; uygulama kendi penceresinde açılır.
+
+- **Otomatik güncelleme:** Uygulama her açılışta GitHub'daki son sürümü denetler. Daha yeni bir sürüm varsa indirir, kendini günceller ve yeniden başlar. İnternet yoksa mevcut sürümle açılır.
+- Raporlar ve loglar `Kullanıcı klasörü\CoverQ` altına yazılır.
+- Kaynak koddan pencereli sürümü çalıştırmak için: `pip install -r requirements-desktop.txt` ve `python -m desktop` (kaynak koddan çalışırken güncelleme `git pull` ile yapılır).
+
+Yeni sürüm yayınlamak için `core/version.py` içindeki sürümü artırıp aynı etiketi gönderin (`git tag v1.0.1 && git push origin v1.0.1`). GitHub Actions Windows paketini derler, test eder ve sürüm olarak yayınlar.
+
+### Kaynak koddan
+
 Arayüzü başlat:
 
 ```bash

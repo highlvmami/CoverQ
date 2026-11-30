@@ -1,0 +1,4 @@
+# Masaüstü uygulaması (python -m desktop) ve Windows paketi (pyinstaller CoverQ.spec) için.
+-r requirements.txt
+pywebview>=5.0
+pyinstaller>=6.0

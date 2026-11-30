@@ -41,3 +41,7 @@ Thumbs.db
 
 # SonarQube
 .scannerwork/
+
+# Masaüstü paketi
+build/
+dist/

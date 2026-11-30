@@ -1,0 +1,71 @@
+name: Masaüstü sürümü
+
+# v1.2.0 gibi bir etiket gönderildiğinde Windows uygulaması derlenir, test edilir
+# ve GitHub Releases'e CoverQ-windows.zip olarak yüklenir. Uygulama açılışta bu
+# sürümü görüp kendini günceller.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-desktop.txt
+
+      - name: Sürüm numarası etiketle aynı mı
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          v=$(python -c "from core.version import __version__; print(__version__)")
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "core/version.py ($v) ile etiket ($GITHUB_REF_NAME) uyuşmuyor"; exit 1
+          fi
+
+      - name: Testler
+        run: python -m pytest -q
+
+      - name: Paketle
+        run: pyinstaller CoverQ.spec --noconfirm
+
+      - name: Paketi dene (testler, coverage ve mutation exe içinde)
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          exe="$GITHUB_WORKSPACE/dist/CoverQ/CoverQ.exe"
+          "$exe" -m pytest --version
+          "$exe" -c "from batch.overview import analyze_sample; from core.datasets import get_humaneval; a = analyze_sample(get_humaneval(0), episodes=30); assert a.score == 100, [(s.name, s.status, s.detail) for s in a.steps]"
+
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path dist/CoverQ -DestinationPath CoverQ-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CoverQ-windows
+          path: CoverQ-windows.zip
+
+      - name: Sürümü yayınla
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" CoverQ-windows.zip \
+            --title "CoverQ $GITHUB_REF_NAME" \
+            --notes "Windows masaüstü uygulaması. CoverQ-windows.zip dosyasını indirip açın ve CoverQ.exe'yi çalıştırın. Kurulu uygulamalar açılışta bu sürüme kendiliğinden güncellenir."

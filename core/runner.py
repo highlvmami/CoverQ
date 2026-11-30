@@ -233,7 +233,9 @@ def run_tests(
         cov_data = work / ".coverage"
         cov_json = work / ".coverage.json"
         # --source: hiç import edilmeyen kaynak dosyalar da %0 olarak raporlanır
-        omit = ",".join(str(work / name) for name in tests)
+        # Masaüstü paketinin (PyInstaller) önyükleme modülleri göreli adlarla görünür;
+        # çalışma klasöründeymiş gibi algılanmamaları için dışarıda bırakılır.
+        omit = ",".join([*(str(work / name) for name in tests), "*pyimod0*", "*pyi_rth_*"])
         run_cmd = [
             py, "-m", "coverage", "run", "--branch", f"--data-file={cov_data}",
             f"--source={work}", f"--omit={omit}", "-m", "pytest", "-q", "-p", "no:cacheprovider",

@@ -10,6 +10,10 @@ from typing import Any
 from core.singleton import SingletonMeta
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# Masaüstü uygulamasında (PyInstaller) kurulum klasörü salt okunur olabilir;
+# raporlar, loglar ve indirilen veri setleri kullanıcının klasörüne yazılır.
+FROZEN = bool(getattr(sys, "frozen", False))
+USER_DIR = Path.home() / "CoverQ" if FROZEN else PROJECT_ROOT
 
 
 @dataclass
@@ -63,9 +67,10 @@ class Config(metaclass=SingletonMeta):
 
     def __init__(self) -> None:
         self.project_root: Path = PROJECT_ROOT
-        self.data_dir: Path = PROJECT_ROOT / "data"
-        self.reports_dir: Path = PROJECT_ROOT / "reports"
-        self.log_dir: Path = PROJECT_ROOT / "logs"
+        self.data_dir: Path = PROJECT_ROOT / "data"          # repoyla gelen veri (HumanEval)
+        self.raw_dir: Path = USER_DIR / "data" / "raw"       # kullanıcının eklediği veri setleri
+        self.reports_dir: Path = USER_DIR / "reports"
+        self.log_dir: Path = USER_DIR / "logs"
         self.log_level: str = "INFO"
         self.random_seed: int = 42
         self.rl = RLSettings()

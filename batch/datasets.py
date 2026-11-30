@@ -57,7 +57,7 @@ def dataset_role(name: str) -> str:
 
 
 def raw_dir(name: str) -> Path:
-    return Config().data_dir / "raw" / name
+    return Config().raw_dir / name
 
 
 def _first_file(folder: Path, patterns: tuple[str, ...]) -> Path | None:
