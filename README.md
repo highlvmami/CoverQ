@@ -133,6 +133,8 @@ python -m batch TestGenEval --sample 300 --exclude TestGenEvalLite --workers 8 -
 
 RL ajanı aynı kapsama rastgele seçimden yaklaşık %43 daha az testle ulaşıyor; bu oran Lite (5.8 / 10.18) ve HumanEval (2.41 / 3.69) sonuçlarıyla tutarlı.
 
+**Doğrulama: TestGenEval'in tamamı (1210 örnek).** Örneklemin temsil gücünü kontrol etmek için tüm set de koşuldu (`python -m batch TestGenEval --workers 8 --episodes 100 --out reports/testgeneval_full`). 369 örnek ölçüldü (592 ortam uyumsuz, 244'ünde modül düzeyinde fonksiyon yok, 5'inde test üretilemedi). Cover rate %32.43, dal kapsamı %9.94, mutation score %24.57, compilation rate %100, testlerin geçme oranı %98.4; RL 6.29, rastgele seçim 12.0 testle aynı kapsama ulaşıyor. Değerler 300 örneklik ana deneyle örtüşüyor.
+
 ## Mimari
 
 Katmanlı mimari kullanılır; her katman ayrı bir pakettir. Ayarlar ve log yönetimi **Singleton** kalıbıyla `core/` altındadır.
