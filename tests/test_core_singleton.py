@@ -22,3 +22,17 @@ def test_dataset_roles_fixed():
 def test_log_manager_is_singleton():
     assert LogManager() is LogManager()
     assert get_logger("test").name == "coverq.test"
+
+
+def test_nested_singleton_creation_does_not_deadlock():
+    """Bir Singleton __init__ içinde başka bir Singleton oluşturabilmeli."""
+    from core.singleton import SingletonMeta
+
+    class Inner(metaclass=SingletonMeta):
+        pass
+
+    class Outer(metaclass=SingletonMeta):
+        def __init__(self):
+            self.inner = Inner()
+
+    assert Outer().inner is Inner()

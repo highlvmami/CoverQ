@@ -6,7 +6,7 @@ class SingletonMeta(type):
     """Bu metasınıfı kullanan her sınıftan yalnızca tek bir örnek oluşturulur."""
 
     _instances: dict = {}
-    _lock = threading.Lock()
+    _lock = threading.RLock()  # iç içe Singleton oluşturmada kilitlenmeyi önler
 
     def __call__(cls, *args, **kwargs):
         if cls not in cls._instances:

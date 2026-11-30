@@ -1,15 +1,55 @@
+<div align="center">
+
 # CoverQ
 
-Python projeleri için **pekiştirmeli öğrenme (tabular Q-learning)** ile otomatik test girdisi seçen, kod kapsamını (cover rate) ölçen ve test kalitesini değerlendiren bir araç. Projede LLM kullanılmaz.
+**Python kodu için pekiştirmeli öğrenme tabanlı otomatik test girdisi seçimi ve kod kapsamı analizi.**
+
+<p>
+  <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/RL-Q--learning-7B42BC" alt="Q-learning">
+  <img src="https://img.shields.io/badge/Gymnasium-0081A5" alt="Gymnasium">
+  <img src="https://img.shields.io/badge/networkx-graph-2C7BB6" alt="networkx">
+  <img src="https://img.shields.io/badge/coverage.py-pytest-0A9EDC?logo=pytest&logoColor=white" alt="coverage.py + pytest">
+  <img src="https://img.shields.io/badge/Streamlit-FF4B4B?logo=streamlit&logoColor=white" alt="Streamlit">
+</p>
+
+</div>
+
+CoverQ, bir Python projesini ve testlerini alıp kodun ne kadarının test edildiğini ölçer, ardından bir **Q-learning ajanı** ile az sayıda testle yüksek kapsama ulaşan test girdilerini seçer. Kodun kontrol akış grafiğini çizer, 10'dan fazla kod metriği hesaplar, mutation score ile testlerin gerçekten hata yakalayıp yakalamadığını ölçer ve bütün bunları veri setleri üzerinde toplu olarak raporlar.
+
+Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdığımız tabular Q-learning ile yapılır.
+
+## Ekran görüntüleri
+
+<p align="center">
+  <img src="docs/screenshots/us1-cfg.png" width="42%" alt="HumanEval/0 için kontrol akış grafiği">
+</p>
+<p align="center"><sub><code>HumanEval/0</code> için kontrol akış grafiği: döngüler turuncu, koşullar sarı, geri dönüş kenarları kesikli.</sub></p>
+
+<p align="center">
+  <img src="docs/screenshots/us1-ast.png" alt="HumanEval/0 için AST ağacı">
+</p>
+<p align="center"><sub>Aynı fonksiyonun soyut sözdizimi ağacı (AST).</sub></p>
+
+> Metrik ekranı, cover rate, mutation score ve toplu rapor görüntüleri ilgili adımlar tamamlandıkça eklenecek.
 
 ## Özellikler
 
-- **US1** – Python kaynak kodundan AST ve kontrol akış grafiği üretme ve görselleştirme
-- **US2** – 10+ kod metriği (cyclomatic complexity, LOC, LLOC, SLOC, yorum satırı, Halstead değerleri, maintainability index)
-- **US3** – Q-learning ajanı ile aday girdi havuzundan test seçimi; ödül yeni kapsanan satırlara bağlı
-- **US4** – Proje ve test kodu yükleme, cover rate ve test sayısını gösteren arayüz
-- **US5** – Mutation score, test çalışma süresi ve compilation rate
-- **US6** – Veri seti bazlı toplu değerlendirme ve CSV/HTML rapor
+| | Özellik | Durum |
+|---|---|---|
+| **US1** | Koddan AST ve kontrol akış grafiği (CFG) üretip çizme | ✅ |
+| **US2** | 10+ kod metriği: cyclomatic complexity, LOC, LLOC, SLOC, yorum satırı, Halstead değerleri, maintainability index | ⏳ |
+| **US3** | Q-learning ajanı ile aday girdi havuzundan test seçimi; ödül yeni kapsanan satırlara bağlı | ⏳ |
+| **US4** | Proje ve test kodu yükleme, cover rate ve test sayısını gösteren arayüz | ⏳ |
+| **US5** | Mutation score, test çalışma süresi ve compilation rate | ⏳ |
+| **US6** | Veri seti bazlı toplu değerlendirme, CSV ve HTML rapor | ⏳ |
+
+## Nasıl çalışır
+
+- **Graph.** Kod `ast` ile ayrıştırılır. Her fonksiyon için art arda çalışan ifadeler tek blokta toplanır; `if`, `for`, `while`, `try`, `with`, `match`, `return`, `break` ve `continue` dalları kenar olarak eklenir. Erişilemeyen kod (ör. `return` sonrası) grafiğe girmez. Grafikten McCabe karmaşıklığı `E − N + 2` ile hesaplanır.
+- **RL ortamı.** Durum, hedef fonksiyonda o ana kadar kapsanan satır ve dallardır. Aksiyon, kod metriklerinden ve parametre tiplerinden üretilen aday girdi havuzundan bir girdi seçmektir.
+- **Ödül.** Yeni kapsanan her satır için ödül, tam kapsamada bonus, her ek test için küçük ceza. Böylece ajan az testle yüksek cover rate'i öğrenir.
+- **Ölçüm.** Seçilen testler `pytest` + `coverage.py` ile ayrı bir süreçte, zaman aşımıyla çalıştırılır; mutation score `mutmut` ile hesaplanır.
 
 ## Mimari
 
@@ -17,16 +57,15 @@ Katmanlı mimari kullanılır; her katman ayrı bir pakettir. Ayarlar ve log yö
 
 | Katman | İçerik | Araçlar |
 |---|---|---|
-| `graph/` | Koddan AST ve graph üretimi (US1) | ast, networkx, matplotlib |
+| `graph/` | Koddan AST ve CFG üretimi, çizim (US1) | ast, networkx, matplotlib |
 | `metrics/` | Kod metrikleri (US2) | radon |
-| `core/` | Ayarlar, log, kod ve test çalıştırıcı, cover rate | pytest, coverage.py, subprocess |
+| `core/` | Ayarlar, log, veri seti yükleme, kod ve test çalıştırıcı | pytest, coverage.py, subprocess |
 | `rl/` | RL ortamı ve Q-learning ajanı (US3) | gymnasium, numpy |
 | `evaluation/` | Mutation score, süre, compilation rate (US5) | mutmut |
 | `batch/` | Toplu test ve veri seti raporu (US6) | pandas |
 | `ui/` | Dosya yükleme, sonuç ve rapor ekranları (US4) | streamlit |
-| `games/` | Labirent ve Fare, Amiral Batı | – |
 | `tests/` | White box testler | pytest |
-| `docs/` | Sözleşme, STD, SonarQube ve test kanıtları | – |
+| `docs/` | Belgeler, ekran görüntüleri, SonarQube ve test kanıtları | – |
 
 ## Veri setleri
 
@@ -39,11 +78,11 @@ Veri sızıntısını önlemek için roller baştan sabittir (`core/config.py`):
 | HumanEval | Bağımsız dış test |
 | 67_Python_Code_Small | Bağımsız dış test |
 
-Veri setleri `data/raw/` altına konur ve repoya eklenmez.
+HumanEval (164 problem, MIT lisansı) `data/humaneval/` altında repoyla birlikte gelir. Diğer veri setleri `data/raw/` altına konur ve repoya eklenmez.
 
 ## Kurulum
 
-Python 3.10 veya üstü gerekir.
+Gereksinim: Python 3.10 veya üstü.
 
 ```bash
 git clone https://github.com/highlvmami/CoverQ.git
@@ -56,28 +95,37 @@ pip install -r requirements.txt
 
 ## Kullanım
 
-> Arayüz US4 ile eklenecek.
+HumanEval'deki bir problemin ya da kendi dosyanın grafiğini çiz:
 
 ```bash
-streamlit run ui/app.py
+python -m graph 0                     # HumanEval/0 için CFG
+python -m graph 0 --ast               # CFG ve AST birlikte
+python -m graph ornek.py -o cikti/    # kendi dosyan, PNG'ler cikti/ klasörüne
 ```
 
-Testleri çalıştırmak için:
+Çıktılar varsayılan olarak `reports/graphs/` altına yazılır.
+
+Testleri çalıştır:
 
 ```bash
 pytest
 ```
 
-## Ekran görüntüleri
+> Streamlit arayüzü US4 ile eklenecek: `streamlit run ui/app.py`
 
-> Her user story tamamlandıkça eklenecek.
+## Proje düzeni
 
-- Graph görünümü (US1)
-- Metrik tablosu (US2)
-- Cover rate ve test sayısı (US3, US4)
-- Mutation score (US5)
-- Toplu değerlendirme raporu (US6)
+| Yol | Ne |
+|---|---|
+| `core/singleton.py` | Thread-safe Singleton metasınıfı |
+| `core/config.py` | Ayarlar: RL hiperparametreleri, zaman aşımı, veri seti rolleri |
+| `core/logger.py` | Konsol ve `logs/coverq.log` için ortak logger |
+| `core/datasets.py` | HumanEval ve tek dosya yükleyicileri |
+| `graph/cfg_builder.py` | Fonksiyon başına kontrol akış grafiği |
+| `graph/ast_graph.py` | AST ağacını networkx grafiğine çevirme |
+| `graph/visualize.py` | CFG ve AST çizimi |
+| `tests/` | pytest ile white box testler |
 
 ## Proje yönetimi
 
-Görevler GitHub Issues ve GitHub Projects panosunda (To do, Doing, Done) takip edilir. Her user story ayrı bir dalda geliştirilir (`feat/us1-graph` gibi) ve tamamlanınca `main`'e birleştirilir.
+Görevler GitHub Issues ve GitHub Projects panosunda (To do, Doing, Done) takip edilir. Teslim: 24 Aralık 2026.
