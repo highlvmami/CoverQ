@@ -1,0 +1,26 @@
+"""Arayüz duman testi: uygulama hatasız açılır ve hatalı kodu bildirir."""
+from pathlib import Path
+
+from streamlit.testing.v1 import AppTest
+
+APP = str(Path(__file__).resolve().parent.parent / "ui" / "app.py")
+
+
+def _app():
+    return AppTest.from_file(APP, default_timeout=60).run()
+
+
+def test_app_loads_humaneval_0():
+    at = _app()
+    assert not at.exception
+    values = {m.label: m.value for m in at.metric}
+    assert values["CC (E−N+2)"] == "5"
+    assert values["LOC"] == "19"
+
+
+def test_app_reports_syntax_error():
+    at = _app()
+    at.sidebar.radio[0].set_value("Kodu yapıştır").run()
+    at.sidebar.text_area[0].input("def f(:\n    pass\n").run()
+    assert not at.exception
+    assert any("ayrıştırılamadı" in e.value for e in at.error)

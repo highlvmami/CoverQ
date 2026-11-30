@@ -20,4 +20,4 @@ mutmut>=2.4
 pandas>=2.1
 
 # Arayüz (US4)
-streamlit>=1.30
+streamlit>=1.46

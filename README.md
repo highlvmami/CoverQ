@@ -22,6 +22,12 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 ## Ekran görüntüleri
 
 <p align="center">
+  <img src="docs/screenshots/ui-graph.png" width="49%" alt="Arayüz: kod ve kontrol akış grafiği">
+  <img src="docs/screenshots/ui-metrics.png" width="49%" alt="Arayüz: metrik tablosu">
+</p>
+<p align="center"><sub>Sol: seçilen fonksiyonun kodu ve kontrol akış grafiği. Sağ: modül ve fonksiyon bazında metrikler.</sub></p>
+
+<p align="center">
   <img src="docs/screenshots/us1-cfg.png" width="42%" alt="HumanEval/0 için kontrol akış grafiği">
 </p>
 <p align="center"><sub><code>HumanEval/0</code> için kontrol akış grafiği: döngüler turuncu, koşullar sarı, geri dönüş kenarları kesikli.</sub></p>
@@ -31,14 +37,14 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 </p>
 <p align="center"><sub>Aynı fonksiyonun soyut sözdizimi ağacı (AST).</sub></p>
 
-> Metrik ekranı, cover rate, mutation score ve toplu rapor görüntüleri ilgili adımlar tamamlandıkça eklenecek.
+> Cover rate, mutation score ve toplu rapor görüntüleri ilgili adımlar tamamlandıkça eklenecek.
 
 ## Özellikler
 
 | | Özellik | Durum |
 |---|---|---|
 | **US1** | Koddan AST ve kontrol akış grafiği (CFG) üretip çizme | ✅ |
-| **US2** | 10+ kod metriği: cyclomatic complexity, LOC, LLOC, SLOC, yorum satırı, Halstead değerleri, maintainability index | ⏳ |
+| **US2** | 27 kod metriği: LOC, LLOC, SLOC, yorum ve boş satır, cyclomatic complexity (toplam, ortalama, en yüksek), iç içe geçme derinliği, parametre sayısı, 11 Halstead değeri, maintainability index; fonksiyon bazında tablo ve CSV | ✅ |
 | **US3** | Q-learning ajanı ile aday girdi havuzundan test seçimi; ödül yeni kapsanan satırlara bağlı | ⏳ |
 | **US4** | Proje ve test kodu yükleme, cover rate ve test sayısını gösteren arayüz | ⏳ |
 | **US5** | Mutation score, test çalışma süresi ve compilation rate | ⏳ |
@@ -95,7 +101,15 @@ pip install -r requirements.txt
 
 ## Kullanım
 
-HumanEval'deki bir problemin ya da kendi dosyanın grafiğini çiz:
+Arayüzü başlat:
+
+```bash
+streamlit run ui/app.py
+```
+
+Kenar çubuğundan bir HumanEval problemi seç, bir `.py` dosyası yükle ya da kodu yapıştır. **Graph** sekmesi fonksiyon başına kontrol akış grafiğini ve AST'yi, **Metrikler** sekmesi tüm metrikleri gösterir ve CSV olarak indirmeye izin verir.
+
+Komut satırından HumanEval'deki bir problemin ya da kendi dosyanın grafiğini çiz:
 
 ```bash
 python -m graph 0                     # HumanEval/0 için CFG
@@ -111,7 +125,6 @@ Testleri çalıştır:
 pytest
 ```
 
-> Streamlit arayüzü US4 ile eklenecek: `streamlit run ui/app.py`
 
 ## Proje düzeni
 
@@ -124,6 +137,8 @@ pytest
 | `graph/cfg_builder.py` | Fonksiyon başına kontrol akış grafiği |
 | `graph/ast_graph.py` | AST ağacını networkx grafiğine çevirme |
 | `graph/visualize.py` | CFG ve AST çizimi |
+| `metrics/code_metrics.py` | Modül ve fonksiyon bazında kod metrikleri |
+| `ui/app.py` | Streamlit arayüzü |
 | `tests/` | pytest ile white box testler |
 
 ## Proje yönetimi
