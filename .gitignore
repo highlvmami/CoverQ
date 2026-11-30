@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Ortamlar
+.venv/
+venv/
+env/
+.env
+
+# Test / kapsam
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.mutmut-cache
+mutants/
+
+# Uygulama çıktıları
+logs/
+reports/*
+!reports/.gitkeep
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Streamlit
+.streamlit/secrets.toml
+
+# Editör / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# SonarQube
+.scannerwork/

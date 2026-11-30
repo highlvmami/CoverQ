@@ -1,0 +1,23 @@
+# Graph (US1)
+networkx>=3.2
+matplotlib>=3.8
+
+# Kod metrikleri (US2)
+radon>=6.0
+
+# Test çalıştırma ve kapsam
+pytest>=8.0
+coverage>=7.4
+
+# RL (US3)
+gymnasium>=0.29
+numpy>=1.26
+
+# Mutation testing (US5)
+mutmut>=2.4
+
+# Toplu değerlendirme ve rapor (US6)
+pandas>=2.1
+
+# Arayüz (US4)
+streamlit>=1.30
