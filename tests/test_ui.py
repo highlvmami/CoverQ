@@ -52,3 +52,16 @@ def test_mutation_tab_with_humaneval_test():
     values = {m.label: m.value for m in at.metric}
     assert values["Compilation rate"] == "%100"
     assert values["Mutation score"].startswith("%")
+
+
+def test_batch_tab_runs_humaneval():
+    at = AppTest.from_file(APP, default_timeout=180).run()
+    box = next(s for s in at.selectbox if s.label == "Veri seti")
+    box.set_value(next(o for o in box.options if o.startswith("HumanEval"))).run()
+    next(n for n in at.number_input if n.label == "Örnek sayısı").set_value(2).run()
+    next(t for t in at.toggle if t.label.startswith("Mutation score")).set_value(False).run()
+    next(b for b in at.button if b.label == "Değerlendirmeyi başlat").click().run()
+    assert not at.exception
+    values = {m.label: m.value for m in at.metric}
+    assert values["Örnek"] == "2"
+    assert values["Cover rate"].startswith("%")

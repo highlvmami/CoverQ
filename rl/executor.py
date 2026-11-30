@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import ast
 import json
-import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -18,16 +17,17 @@ from pathlib import Path
 
 from core.config import Config
 from core.logger import get_logger
+from core.resumable import run_resumable
 from rl.candidates import Candidate, find_function
 
 log = get_logger("rl.executor")
 
 # Ayrı süreçte çalışan yardımcı betik. Yalnızca standart kütüphane kullanır.
 _HARNESS = r'''
-import importlib.util, json, sys
+import importlib.util, json, sys, time
 
-target_path, func_name, cands_path, out_path, limit = sys.argv[1:6]
-limit = int(limit)
+target_path, func_name, cands_path, out_path, limit, start = sys.argv[1:7]
+limit, start = int(limit), int(start)
 sys.setrecursionlimit(3000)
 
 
@@ -53,9 +53,10 @@ def _json_value(value):
     return True, json.loads(text)
 
 
-results = []
-for raw in candidates:
+out = open(out_path, "w", encoding="utf-8")
+for raw in candidates[start:]:
     lines, arcs, last, count = set(), set(), {}, [0]
+    deadline = time.perf_counter() + 1.0  # tek çağrı için en fazla 1 sn
 
     def tracer(frame, event, arg):
         if frame.f_code.co_filename != code_file:
@@ -65,7 +66,7 @@ for raw in candidates:
             last[key] = -frame.f_code.co_firstlineno
         elif event == "line":
             count[0] += 1
-            if count[0] > limit:
+            if count[0] > limit or (count[0] % 256 == 0 and time.perf_counter() > deadline):
                 raise _Budget()
             line = frame.f_lineno
             lines.add(line)
@@ -96,10 +97,8 @@ for raw in candidates:
             entry["json_ok"], entry["returned"] = _json_value(value)
     entry["lines"] = sorted(lines)
     entry["arcs"] = sorted(arcs)
-    results.append(entry)
-
-with open(out_path, "w", encoding="utf-8") as fh:
-    json.dump(results, fh)
+    out.write(json.dumps(entry) + "\n")
+    out.flush()
 '''
 
 
@@ -120,6 +119,10 @@ class CandidateResult:
     def usable(self) -> bool:
         """Test dosyasına dönüştürülebilir mi (sonsuz döngüye girmeyen)."""
         return not self.budget_exceeded
+
+
+_TIMEOUT_ENTRY = {"returned": None, "json_ok": False, "repr": "", "raised": None,
+                  "budget": True, "lines": [], "arcs": []}
 
 
 class ExecutionError(RuntimeError):
@@ -150,18 +153,14 @@ def execute_candidates(source: str, func_name: str, candidates: list[Candidate],
         (work / "harness.py").write_text(_HARNESS, encoding="utf-8")
         (work / "cands.json").write_text(json.dumps([list(c.args) for c in candidates]),
                                          encoding="utf-8")
-        out = work / "out.json"
         cmd = [cfg.runner.python_executable or sys.executable, "harness.py", str(target),
-               func_name, "cands.json", str(out), str(cfg.rl.trace_line_limit)]
+               func_name, "cands.json", "out.jsonl", str(cfg.rl.trace_line_limit)]
         try:
-            proc = subprocess.run(cmd, cwd=work, capture_output=True, timeout=timeout,
-                                  stdin=subprocess.DEVNULL)
-        except subprocess.TimeoutExpired as exc:
-            raise ExecutionError(f"Aday girdiler {timeout:g} saniyede çalıştırılamadı.") from exc
-        if proc.returncode != 0 or not out.exists():
-            err = proc.stderr.decode("utf-8", errors="replace").strip().splitlines()
-            raise ExecutionError(err[-1] if err else "Aday girdiler çalıştırılamadı.")
-        raw = json.loads(out.read_text(encoding="utf-8"))
+            raw = run_resumable(cmd, work, work / "out.jsonl", len(candidates),
+                                item_timeout=3.0, total_timeout=timeout,
+                                timeout_record=lambda i: dict(_TIMEOUT_ENTRY))
+        except RuntimeError as exc:
+            raise ExecutionError(str(exc)) from exc
 
     results = []
     for cand, entry in zip(candidates, raw):
@@ -184,10 +183,10 @@ def execute_candidates(source: str, func_name: str, candidates: list[Candidate],
 # Mutant öldürme matrisi (mutasyona duyarlı ödül için)
 # ---------------------------------------------------------------------------
 _KILL_HARNESS = r'''
-import json, sys
+import json, sys, time
 
-func_name, mutants_path, cands_path, expected_path, out_path, limit = sys.argv[1:7]
-limit = int(limit)
+func_name, mutants_path, cands_path, expected_path, out_path, limit, start = sys.argv[1:8]
+limit, start = int(limit), int(start)
 sys.setrecursionlimit(3000)
 mutants = json.load(open(mutants_path, encoding="utf-8"))
 candidates = json.load(open(cands_path, encoding="utf-8"))
@@ -200,13 +199,14 @@ class _Budget(BaseException):
 
 def outcome(func, args):
     count = [0]
+    deadline = time.perf_counter() + 0.5  # tek çağrı için en fazla 0.5 sn
 
     def tracer(frame, event, arg):
         if frame.f_code.co_filename != "<mutant>":
             return None
         if event == "line":
             count[0] += 1
-            if count[0] > limit:
+            if count[0] > limit or (count[0] % 64 == 0 and time.perf_counter() > deadline):
                 raise _Budget()
         return tracer
 
@@ -225,22 +225,21 @@ def outcome(func, args):
         return "value:<repr>"
 
 
-killed = [[] for _ in candidates]
-for m_index, source in enumerate(mutants):
+out = open(out_path, "w", encoding="utf-8")
+for source in mutants[start:]:
     namespace = {"__name__": "coverq_mutant"}
+    killers = []
     try:
         exec(compile(source, "<mutant>", "exec"), namespace)
         func = namespace[func_name]
     except BaseException:
-        for row in killed:
-            row.append(m_index)
-        continue
-    for c_index, args in enumerate(candidates):
-        if expected[c_index] is None:
-            continue
-        if outcome(func, args) != expected[c_index]:
-            killed[c_index].append(m_index)
-json.dump(killed, open(out_path, "w", encoding="utf-8"))
+        killers = [i for i in range(len(candidates)) if expected[i] is not None]
+    else:
+        for c_index, args in enumerate(candidates):
+            if expected[c_index] is not None and outcome(func, args) != expected[c_index]:
+                killers.append(c_index)
+    out.write(json.dumps(killers) + "\n")
+    out.flush()
 '''
 
 
@@ -267,16 +266,17 @@ def mutant_kill_matrix(func_name: str, results: list[CandidateResult],
                                             encoding="utf-8")
         (work / "harness.py").write_text(_KILL_HARNESS, encoding="utf-8")
         cmd = [cfg.runner.python_executable or sys.executable, "harness.py", func_name,
-               "mutants.json", "cands.json", "expected.json", "out.json",
+               "mutants.json", "cands.json", "expected.json", "out.jsonl",
                str(cfg.rl.trace_line_limit // 10)]
         try:
-            proc = subprocess.run(cmd, cwd=work, capture_output=True, timeout=timeout,
-                                  stdin=subprocess.DEVNULL)
-        except subprocess.TimeoutExpired as exc:
-            raise ExecutionError("Mutant matrisi zaman aşımına uğradı.") from exc
-        out = work / "out.json"
-        if proc.returncode != 0 or not out.exists():
-            err = proc.stderr.decode("utf-8", errors="replace").strip().splitlines()
-            raise ExecutionError(err[-1] if err else "Mutant matrisi hesaplanamadı.")
-        rows = json.loads(out.read_text(encoding="utf-8"))
+            # Takılan mutant (ör. dev sayılarla hesap) hiçbir adaya yazılmaz, atlanır
+            per_mutant = run_resumable(cmd, work, work / "out.jsonl", len(mutant_sources),
+                                       item_timeout=3.0, total_timeout=timeout,
+                                       timeout_record=lambda i: [])
+        except RuntimeError as exc:
+            raise ExecutionError(str(exc)) from exc
+    rows: list[set[int]] = [set() for _ in results]
+    for m_index, killers in enumerate(per_mutant):
+        for c_index in killers:
+            rows[c_index].add(m_index)
     return [frozenset(r) for r in rows]

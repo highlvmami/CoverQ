@@ -1,0 +1,92 @@
+"""US6: veri seti yükleyicileri, toplu değerlendirme ve rapor."""
+import json
+import zipfile
+
+import pytest
+
+from batch.datasets import (list_datasets, load_dataset, load_folder_dataset,
+                            load_table_dataset, sample_tests)
+from batch.evaluate import evaluate_dataset, evaluate_sample
+from batch.report import save_report, summarize
+from core.datasets import CodeSample, get_humaneval
+
+ABS_SRC = "def mutlak(x):\n    if x < 0:\n        return -x\n    return x\n"
+ABS_TEST = "from mutlak import mutlak\n\n\ndef test_mutlak():\n    assert mutlak(-2) == 2\n"
+
+
+def test_list_datasets_has_four_roles():
+    infos = {d.name: d for d in list_datasets()}
+    assert set(infos) == {"TestGenEvalLite", "TestGenEval", "HumanEval", "67_Python_Code_Small"}
+    assert infos["HumanEval"].available
+    assert infos["TestGenEval"].role == "main"
+    assert infos["TestGenEvalLite"].role == "development"
+
+
+def test_folder_dataset_pairs_tests(tmp_path):
+    (tmp_path / "mutlak.py").write_text(ABS_SRC)
+    (tmp_path / "test_mutlak.py").write_text(ABS_TEST)
+    (tmp_path / "__init__.py").write_text("")
+    samples = load_folder_dataset(tmp_path)
+    assert [s.task_id for s in samples] == ["mutlak.py"]
+    assert samples[0].test_code == ABS_TEST
+
+
+def test_zip_dataset(tmp_path):
+    archive = tmp_path / "kod.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("kod/mutlak.py", ABS_SRC)
+        zf.writestr("__MACOSX/kod/._mutlak.py", "x")
+    samples = load_dataset("67_Python_Code_Small", path=archive)
+    assert [s.task_id for s in samples] == ["kod/mutlak.py"]
+
+
+def test_table_dataset_reads_jsonl(tmp_path):
+    path = tmp_path / "veri.jsonl"
+    rows = [{"instance_id": "a", "code_src": ABS_SRC, "test_src": ABS_TEST},
+            {"instance_id": "bos", "code_src": "  "},
+            {"id": "b", "source": "def f(x):\n    return x\n"}]
+    path.write_text("\n".join(json.dumps(r) for r in rows))
+    samples = load_table_dataset(path)
+    assert [s.task_id for s in samples] == ["a", "b"]
+    assert samples[0].test_code == ABS_TEST and samples[1].test_code is None
+    assert len(load_table_dataset(path, limit=1)) == 1
+
+
+def test_sample_tests_converts_humaneval():
+    sample = get_humaneval(0)
+    code = sample_tests(sample)
+    assert "def test_has_close_elements" in code
+    assert sample_tests(CodeSample("x", ABS_SRC)) is None
+
+
+def test_evaluate_sample_full_pipeline():
+    sample = CodeSample("mutlak.py", ABS_SRC, test_code=ABS_TEST)
+    res = evaluate_sample("67_Python_Code_Small", sample, episodes=30)
+    assert res.status == "ok", res.error
+    assert res.cover_rate == 100.0
+    assert res.tests_compiled and res.tests_failed == 0
+    assert res.mutants > 0 and res.mutation_score > 0
+    assert res.own_cover_rate == 75.0  # kendi testi yalnızca negatif dalı çalıştırır
+
+
+def test_evaluate_sample_reports_errors_per_row():
+    broken = evaluate_sample("X", CodeSample("bozuk", "def f(:\n"))
+    assert broken.status == "compile_error" and not broken.compiled
+    nofunc = evaluate_sample("X", CodeSample("sabit", "A = 1\n"))
+    assert nofunc.status == "no_function"
+
+
+def test_dataset_summary_and_report(tmp_path):
+    samples = [CodeSample("mutlak.py", ABS_SRC), CodeSample("bozuk", "def f(:\n")]
+    seen = []
+    results = evaluate_dataset("67_Python_Code_Small", samples, workers=2, episodes=20,
+                               with_mutation=False, callback=lambda d, t, r: seen.append(d))
+    assert [r.sample_id for r in results] == ["mutlak.py", "bozuk"]
+    assert sorted(seen) == [1, 2]
+    summary = summarize(results)
+    assert summary["samples"] == 2
+    assert summary["compilation_rate"] == pytest.approx(50.0)
+    assert summary["cover_rate"] == pytest.approx(100.0)
+    paths = save_report(results, tmp_path / "rapor")
+    assert "Cover rate" in open(paths["html"], encoding="utf-8").read()
+    assert open(paths["csv"], encoding="utf-8-sig").readline().startswith("Veri seti")

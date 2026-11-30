@@ -20,7 +20,6 @@ from __future__ import annotations
 import ast
 import copy
 import json
-import subprocess
 import sys
 import tempfile
 import time
@@ -30,6 +29,7 @@ from pathlib import Path
 
 from core.config import Config
 from core.logger import get_logger
+from core.resumable import run_resumable
 
 log = get_logger("mutation")
 
@@ -263,10 +263,10 @@ class MutationReport:
 
 
 _HARNESS = r'''
-import json, sys, types
+import json, sys, time, types
 
-module_name, tests_path, mutants_path, out_path, limit = sys.argv[1:6]
-limit = int(limit)
+module_name, tests_path, mutants_path, out_path, limit, start = sys.argv[1:7]
+limit, start = int(limit), int(start)
 sys.setrecursionlimit(3000)
 test_source = open(tests_path, encoding="utf-8").read()
 mutants = json.load(open(mutants_path, encoding="utf-8"))
@@ -282,6 +282,7 @@ own_files = {module_name + ".py", "test_" + module_name + ".py"}
 def run_suite(module_source):
     """Modülü yükler, testleri çalıştırır. (durum, ilk başarısız test) döndürür."""
     count = [0]
+    deadline = time.perf_counter() + 2.0  # mutant başına en fazla 2 sn
 
     def tracer(frame, event, arg):
         # Yalnızca kullanıcı modülü ve test dosyası izlenir (pytest vb. kütüphaneler değil)
@@ -289,7 +290,7 @@ def run_suite(module_source):
             return None
         if event == "line":
             count[0] += 1
-            if count[0] > limit:
+            if count[0] > limit or (count[0] % 64 == 0 and time.perf_counter() > deadline):
                 raise _Budget()
         return tracer
 
@@ -329,12 +330,10 @@ def run_suite(module_source):
         sys.settrace(None)
 
 
-baseline = run_suite(open(module_name + ".py", encoding="utf-8").read())
-results = []
-if baseline[0] == "survived":
-    for source in mutants:
-        results.append(run_suite(source))
-json.dump({"baseline": baseline, "results": results}, open(out_path, "w", encoding="utf-8"))
+out = open(out_path, "w", encoding="utf-8")
+for source in mutants[start:]:
+    out.write(json.dumps(run_suite(source)) + "\n")
+    out.flush()
 '''
 
 
@@ -363,33 +362,35 @@ def run_mutation(source: str, tests: str, module: str = "solution",
         work = Path(tmp)
         (work / f"{module}.py").write_text(source, encoding="utf-8")
         (work / "tests_src.py").write_text(tests, encoding="utf-8")
+        (work / "harness.py").write_text(_HARNESS, encoding="utf-8")
+        (work / "original.json").write_text(json.dumps([source]), encoding="utf-8")
         (work / "mutants.json").write_text(json.dumps([m.source for m in mutants]),
                                            encoding="utf-8")
-        (work / "harness.py").write_text(_HARNESS, encoding="utf-8")
-        cmd = [cfg.runner.python_executable or sys.executable, "harness.py", module,
-               "tests_src.py", "mutants.json", "out.json", str(cfg.rl.trace_line_limit)]
+
+        def run(items_file: str, count: int, item_timeout: float) -> list:
+            cmd = [cfg.runner.python_executable or sys.executable, "harness.py", module,
+                   "tests_src.py", items_file, "out.jsonl", str(cfg.rl.trace_line_limit)]
+            return run_resumable(cmd, work, work / "out.jsonl", count, item_timeout=item_timeout,
+                                 total_timeout=timeout,
+                                 timeout_record=lambda i: ["timeout", "<süre aşımı>"])
+
         try:
-            proc = subprocess.run(cmd, cwd=work, capture_output=True, timeout=timeout,
-                                  stdin=subprocess.DEVNULL)
-        except subprocess.TimeoutExpired:
-            return MutationReport(duration=time.perf_counter() - started,
-                                  error=f"Mutation testi {timeout:g} saniyede bitmedi.")
-        out = work / "out.json"
-        if proc.returncode != 0 or not out.exists():
-            err = proc.stderr.decode("utf-8", errors="replace").strip().splitlines()
-            return MutationReport(duration=time.perf_counter() - started,
-                                  error=err[-1] if err else "Mutation testi çalıştırılamadı.")
-        data = json.loads(out.read_text(encoding="utf-8"))
+            # Önce testler orijinal kodda geçiyor mu, sonra mutantlar
+            baseline = run("original.json", 1, item_timeout=max(10.0, timeout / 2))[0]
+            status, detail = baseline
+            if status != "survived":
+                reason = {"error": "test bulunamadı", "timeout": "zaman aşımı"}.get(
+                    status, f"başarısız test: {detail}")
+                return MutationReport(duration=time.perf_counter() - started,
+                                      error=f"Testler orijinal kodda geçmiyor ({reason}). "
+                                            "Mutation score için önce tüm testler geçmeli.")
+            outcomes = run("mutants.json", len(mutants), item_timeout=3.0)
+        except RuntimeError as exc:
+            return MutationReport(duration=time.perf_counter() - started, error=str(exc))
 
     duration = time.perf_counter() - started
-    status, detail = data["baseline"]
-    if status != "survived":
-        reason = "test bulunamadı" if status == "error" else f"başarısız test: {detail}"
-        return MutationReport(duration=duration,
-                              error=f"Testler orijinal kodda geçmiyor ({reason}). "
-                                    "Mutation score için önce tüm testler geçmeli.")
     results = [MutantResult(m, MutantStatus(s), killed_by=d)
-               for m, (s, d) in zip(mutants, data["results"])]
+               for m, (s, d) in zip(mutants, outcomes)]
     report = MutationReport(results, duration)
     log.info("Mutation: %d mutant, %d öldürüldü, %d hayatta, %d zaman aşımı, skor %%%.1f, %.1f sn",
              report.total, report.killed, report.survived, report.timeout, 100 * report.score,

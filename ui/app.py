@@ -28,6 +28,9 @@ from evaluation.mutation import OPERATOR_NAMES  # noqa: E402
 from evaluation.mutation import STATUS_TEXT as MUTANT_TEXT  # noqa: E402
 from rl.executor import ExecutionError  # noqa: E402
 from rl.pipeline import RLRun, generate_tests  # noqa: E402
+from batch.datasets import list_datasets, load_dataset, load_folder_dataset, load_table_dataset  # noqa: E402
+from batch.evaluate import evaluate_dataset  # noqa: E402
+from batch.report import COLUMN_TEXT, render_html, save_report, summarize, to_frame  # noqa: E402
 
 PIE_COLORS = ["#3B5BDB", "#E8590C", "#8C93A3", "#0E7C86"]
 
@@ -428,37 +431,142 @@ def _mutation_tab(sample: CodeSample) -> None:
                    "Bu satırlar için yeni test girdileri eklemek mutation score'u artırır.")
 
 
+def _upload_dataset(upload, limit: int) -> list[CodeSample]:
+    """Yüklenen .zip / .parquet / .jsonl / .json dosyasını geçici klasöre yazıp okur."""
+    import tempfile
+    folder = Path(tempfile.mkdtemp(prefix="coverq_ds_"))
+    path = folder / upload.name
+    path.write_bytes(upload.getvalue())
+    if path.suffix == ".zip":
+        return load_folder_dataset(path, limit)
+    return load_table_dataset(path, limit)
+
+
+def _batch_tab() -> None:
+    st.subheader("Toplu değerlendirme")
+    st.caption("Seçilen veri setindeki her örnek için metrikler, RL ile test üretimi, "
+               "cover rate, dal kapsamı, compilation rate ve mutation score ölçülür.")
+    infos = list_datasets()
+    labels = {f"{d.name} ({d.role_text}){'' if d.available else ' - bulunamadı'}": d
+              for d in infos}
+    choice = st.selectbox("Veri seti", list(labels), key="batch_ds")
+    info = labels[choice]
+    upload = None
+    if not info.available:
+        st.warning(info.hint or "Veri seti bulunamadı.")
+        upload = st.file_uploader("Veri seti dosyası (.zip, .parquet, .jsonl, .json)",
+                                  type=["zip", "parquet", "jsonl", "json"], key="batch_up")
+    c1, c2, c3 = st.columns(3)
+    limit = c1.number_input("Örnek sayısı", min_value=1, max_value=5000, value=10, key="batch_n")
+    episodes = c2.slider("Bölüm (episode)", 20, 300, 100, step=10, key="batch_ep")
+    workers = c3.slider("Paralel iş", 1, 8, 4, key="batch_w")
+    with_mutation = st.toggle("Mutation score da ölçülsün", value=True, key="batch_mut")
+
+    if st.button("Değerlendirmeyi başlat", type="primary", key="batch_run"):
+        try:
+            if upload is not None:
+                samples = _upload_dataset(upload, int(limit))
+            elif info.available:
+                samples = load_dataset(info.name, limit=int(limit))
+            else:
+                st.error("Önce veri seti dosyasını yükleyin.")
+                return
+        except Exception as exc:  # noqa: BLE001 - kullanıcıya göster
+            st.error(f"Veri seti okunamadı: {exc}")
+            return
+        if not samples:
+            st.error("Veri setinde değerlendirilecek örnek bulunamadı.")
+            return
+        bar = st.progress(0.0, text=f"0 / {len(samples)}")
+
+        def progress(done: int, total: int, result) -> None:
+            bar.progress(done / total, text=f"{done} / {total}  ·  son: {result.sample_id}")
+
+        results = evaluate_dataset(info.name, samples, workers=workers, episodes=episodes,
+                                   with_mutation=with_mutation, callback=progress)
+        bar.empty()
+        st.session_state["batch_results"] = results
+        st.session_state["batch_paths"] = save_report(results)
+
+    results = st.session_state.get("batch_results")
+    if not results:
+        return
+    summary = summarize(results)
+    df = to_frame(results)
+    k = st.columns(4)
+    k[0].metric("Cover rate", f"%{summary['cover_rate']:.1f}",
+                f"{summary['full_coverage']} örnek %100")
+    k[1].metric("Dal kapsamı", f"%{summary['branch_rate']:.1f}")
+    k[2].metric("Mutation score", f"%{summary['mutation_score']:.1f}")
+    k[3].metric("Compilation rate", f"%{summary['compilation_rate']:.1f}")
+    k = st.columns(4)
+    k[0].metric("Örnek", summary["samples"], f"{summary['ok']} başarılı")
+    k[1].metric("RL test (ort.)", summary["rl_tests_avg"],
+                f"rastgele {summary['random_tests_avg']}", delta_color="off")
+    k[2].metric("Test geçme oranı", f"%{summary['test_pass_rate']:.1f}")
+    own = summary.get("own_cover_rate")
+    k[3].metric("Kendi testi cover", "-" if own is None else f"%{own:.1f}")
+
+    left, right, _ = st.columns([1, 1.3, 0.7])
+    with left:
+        counts = summary["status_counts"]
+        st.pyplot(_donut(list(counts.values()), PIE_COLORS[:len(counts)],
+                         str(summary["samples"]), "örnek"))
+        st.caption("  ·  ".join(f"{k}: {v}" for k, v in counts.items()))
+    with right:
+        fig, ax = plt.subplots(figsize=(4.5, 3))
+        ax.hist(df["cover_rate"], bins=10, range=(0, 100), color=PIE_COLORS[0])
+        ax.set_xlabel("Cover rate %")
+        ax.set_ylabel("Örnek")
+        ax.spines[["top", "right"]].set_visible(False)
+        st.pyplot(fig)
+        plt.close(fig)
+
+    st.dataframe(df.rename(columns=COLUMN_TEXT), width="stretch", hide_index=True)
+    d1, d2, d3 = st.columns(3)
+    d1.download_button("Örnekler (CSV)", df.rename(columns=COLUMN_TEXT)
+                       .to_csv(index=False).encode("utf-8-sig"), "ornekler.csv", "text/csv")
+    d2.download_button("Rapor (HTML)", render_html(summary, df).encode("utf-8"),
+                       "rapor.html", "text/html")
+    paths = st.session_state.get("batch_paths")
+    if paths:
+        d3.caption(f"Kaydedildi: {Path(paths['html']).parent}")
+
+
 def main() -> None:
     st.title("CoverQ")
     st.caption("Python kodu için kontrol akış grafiği, kod metrikleri ve RL tabanlı test seçimi")
 
     sample = _select_source()
-    if sample is None:
-        st.info("Başlamak için kenar çubuğundan bir HumanEval problemi seçin, "
-                "bir .py dosyası yükleyin ya da kod yapıştırın.")
-        return
+    tabs = st.tabs(["Graph (US1)", "Metrikler (US2)", "Cover rate", "RL test üretimi (US3)",
+                    "Mutation (US5)", "Toplu rapor (US6)"])
+    with tabs[5]:
+        _batch_tab()
 
+    if sample is None:
+        with tabs[0]:
+            st.info("Başlamak için kenar çubuğundan bir HumanEval problemi seçin, "
+                    "bir .py dosyası yükleyin ya da kod yapıştırın.")
+        return
     try:
         compile(sample.source, sample.task_id, "exec")
     except SyntaxError as exc:
-        st.error(f"Kod ayrıştırılamadı (satır {exc.lineno}): {exc.msg}")
+        with tabs[0]:
+            st.error(f"Kod ayrıştırılamadı (satır {exc.lineno}): {exc.msg}")
         return
 
-    graph_tab, metrics_tab, coverage_tab, rl_tab, mutation_tab = st.tabs(
-        ["Graph (US1)", "Metrikler (US2)", "Cover rate", "RL test üretimi (US3)",
-         "Mutation (US5)"])
-    with graph_tab:
+    with tabs[0]:
         _graph_tab(sample)
-    with metrics_tab:
+    with tabs[1]:
         try:
             _metrics_tab(sample)
         except MetricsError as exc:
             st.error(str(exc))
-    with coverage_tab:
+    with tabs[2]:
         _coverage_tab(sample)
-    with rl_tab:
+    with tabs[3]:
         _rl_tab(sample)
-    with mutation_tab:
+    with tabs[4]:
         _mutation_tab(sample)
 
 

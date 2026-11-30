@@ -12,7 +12,8 @@ from rl.agent import QLearningAgent
 from rl.candidates import KIND_BOUNDARY, KIND_EMPTY, KIND_NEGATIVE, KIND_TYPICAL, \
     find_function, generate_candidates
 from rl.env import TestSelectionEnv
-from rl.executor import CandidateResult, execute_candidates, mutant_kill_matrix, target_lines
+from rl.executor import CandidateResult, ExecutionError, execute_candidates, \
+    mutant_kill_matrix, target_lines
 from rl.testgen import build_test_file
 from rl.trainer import EpisodeStats, coverage_of, greedy_policy, random_baseline, train
 
@@ -62,7 +63,10 @@ def generate_tests(source: str, func_name: str | None = None, episodes: int | No
         mutants = generate_mutants(source, cfg.rl.max_mutants)
         mutants_total = len(mutants)
         if mutants:
-            kills = mutant_kill_matrix(func_name, results, [m.source for m in mutants])
+            try:
+                kills = mutant_kill_matrix(func_name, results, [m.source for m in mutants])
+            except ExecutionError as exc:  # mutant matrisi olmadan yalnızca kapsamla devam et
+                log.warning("%s: mutasyona duyarlı ödül kapatıldı: %s", func_name, exc)
 
     env = TestSelectionEnv(results, target, kills=kills)
     agent = QLearningAgent(env.action_space.n)
