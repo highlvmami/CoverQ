@@ -195,7 +195,7 @@ pip install -r requirements.txt
 - Raporlar ve loglar `Kullanıcı klasörü\CoverQ` altına yazılır.
 - Kaynak koddan pencereli sürümü çalıştırmak için: `pip install -r requirements-desktop.txt` ve `python -m desktop` (kaynak koddan çalışırken güncelleme `git pull` ile yapılır).
 
-Yeni sürüm yayınlamak için `core/version.py` içindeki sürümü artırıp aynı etiketi gönderin (`git tag v1.0.1 && git push origin v1.0.1`). GitHub Actions Windows paketini derler, test eder ve sürüm olarak yayınlar.
+Yeni sürüm yayınlamak için `core/version.py` içindeki sürümü artırıp (ör. `1.0.1`) main'e gönderin. GitHub Actions Windows paketini derler, test eder ve `v1.0.1` sürümü olarak yayınlar; kurulu uygulamalar bir sonraki açılışta güncellenir.
 
 ### Kaynak koddan
 
