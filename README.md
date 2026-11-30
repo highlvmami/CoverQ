@@ -28,6 +28,11 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 <p align="center"><sub>Sol: seçilen fonksiyonun kodu ve kontrol akış grafiği. Sağ: modül ve fonksiyon bazında metrikler.</sub></p>
 
 <p align="center">
+  <img src="docs/screenshots/ui-rl.png" width="80%" alt="Arayüz: RL ile test üretimi">
+</p>
+<p align="center"><sub>RL sekmesi: Q-learning ajanı 20 aday girdiden 5 test seçip %100 kapsama ulaşıyor; rastgele seçim aynı kapsam için ortalama 9.7 test gerektiriyor.</sub></p>
+
+<p align="center">
   <img src="docs/screenshots/ui-coverage.png" width="80%" alt="Arayüz: cover rate, test sonuçları ve satır kapsamı">
 </p>
 <p align="center"><sub>Cover rate sekmesi: kod ve testler ayrı süreçte çalıştırılır; kapsanan satırlar yeşil, kapsanmayanlar kırmızı.</sub></p>
@@ -42,7 +47,7 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 </p>
 <p align="center"><sub>Aynı fonksiyonun soyut sözdizimi ağacı (AST).</sub></p>
 
-> RL, mutation score ve toplu rapor görüntüleri ilgili adımlar tamamlandıkça eklenecek.
+> Mutation score ve toplu rapor görüntüleri ilgili adımlar tamamlandıkça eklenecek.
 
 ## Özellikler
 
@@ -51,7 +56,7 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 | **US1** | Koddan AST ve kontrol akış grafiği (CFG) üretip çizme | ✅ |
 | **US2** | 27 kod metriği: LOC, LLOC, SLOC, yorum ve boş satır, cyclomatic complexity (toplam, ortalama, en yüksek), iç içe geçme derinliği, parametre sayısı, 11 Halstead değeri, maintainability index; fonksiyon bazında tablo ve CSV | ✅ |
 | | Cover rate: proje ve test kodu pytest + coverage.py ile ayrı süreçte çalışır; satır ve dal kapsamı, test sayısı, geçen/kalan testler; import hatası, sözdizimi hatası ve zaman aşımı yakalanır | ✅ |
-| **US3** | Q-learning ajanı ile aday girdi havuzundan test seçimi; ödül yeni kapsanan satırlara bağlı | ⏳ |
+| **US3** | Q-learning ajanı ile aday girdi havuzundan test seçimi; ödül yeni kapsanan satır ve dallara bağlı; seçilen girdilerden pytest dosyası üretilir ve coverage.py ile doğrulanır; rastgele seçimle karşılaştırma | ✅ |
 | **US4** | Proje ve test kodu yükleme, cover rate ve test sayısını gösteren arayüz | ⏳ |
 | **US5** | Mutation score, test çalışma süresi ve compilation rate | ⏳ |
 | **US6** | Veri seti bazlı toplu değerlendirme, CSV ve HTML rapor | ⏳ |
@@ -59,8 +64,11 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 ## Nasıl çalışır
 
 - **Graph.** Kod `ast` ile ayrıştırılır. Her fonksiyon için art arda çalışan ifadeler tek blokta toplanır; `if`, `for`, `while`, `try`, `with`, `match`, `return`, `break` ve `continue` dalları kenar olarak eklenir. Erişilemeyen kod (ör. `return` sonrası) grafiğe girmez. Grafikten McCabe karmaşıklığı `E − N + 2` ile hesaplanır.
-- **RL ortamı.** Durum, hedef fonksiyonda o ana kadar kapsanan satır ve dallardır. Aksiyon, kod metriklerinden ve parametre tiplerinden üretilen aday girdi havuzundan bir girdi seçmektir.
-- **Ödül.** Yeni kapsanan her satır için ödül, tam kapsamada bonus, her ek test için küçük ceza. Böylece ajan az testle yüksek cover rate'i öğrenir.
+- **Aday girdi havuzu.** Parametre tipleri tip ipuçlarından, varsayılan değerlerden, parametrenin nasıl kullanıldığından (ör. `puan >= 85`) ve adından tahmin edilir. Koddaki sabitlerden sınır değerler (`c-1`, `c`, `c+1`) eklenir. Her aday ayrı bir süreçte bir kez çalıştırılır ve kapsadığı satırlar ve dallar kaydedilir; sonsuz döngüler satır olayı sınırıyla kesilir.
+- **RL ortamı (Gymnasium).** Durum, o ana kadar kapsanan satır ve dalların ikili vektörüdür. Aksiyon, havuzdan bir girdi seçmektir.
+- **Ödül.** Yeni kapsanan her satır için +1, her yeni dal için +0.5, ulaşılabilir her şey kapsanınca +5 bonus, her test için −0.5 ceza. Böylece ajan az testle yüksek cover rate'i öğrenir.
+- **Ajan.** Tabular Q-learning (`Q(s,a) ← Q(s,a) + α·(r + γ·max Q(s',·) − Q(s,a))`), epsilon-greedy keşif. Eğitimden sonra öğrenilen politika keşifsiz uygulanır, seçilen girdiler kodun verdiği gerçek sonuçlarla pytest dosyasına dönüştürülür.
+- **Karşılaştırma.** Aynı havuzdan rastgele seçim 100 kez tekrarlanır; aynı test sayısıyla ulaşılan kapsam ve en yüksek kapsama ulaşmak için gereken test sayısı raporlanır. HumanEval'in 164 probleminde RL ortalama 1.8 testle, rastgele seçim 3.7 testle aynı kapsama ulaşıyor.
 - **Ölçüm.** Seçilen testler `pytest` + `coverage.py` ile ayrı bir süreçte, zaman aşımıyla çalıştırılır; mutation score `mutmut` ile hesaplanır.
 
 ## Mimari
@@ -115,6 +123,15 @@ streamlit run ui/app.py
 
 Kenar çubuğundan bir HumanEval problemi seç, bir `.py` dosyası yükle ya da kodu yapıştır. **Graph** sekmesi fonksiyon başına kontrol akış grafiğini ve AST'yi, **Metrikler** sekmesi tüm metrikleri gösterir ve CSV olarak indirmeye izin verir. **Cover rate** sekmesinde test dosyalarını yükleyip ya da yapıştırıp (HumanEval problemlerinde kendi testi hazır gelir) **Testleri çalıştır** ile kapsamı ölçersin. Testler kaynak kodu `solution` modülü olarak (yüklenen dosyada dosyanın adıyla) içe aktarır.
 
+**RL test üretimi** sekmesinde hedef fonksiyonu seçip **RL ile test üret** ile ajanı eğitirsin; seçilen testler, eğitim grafikleri ve indirilebilir pytest dosyası gösterilir.
+
+Komut satırından RL ile test üret:
+
+```bash
+python -m rl 0                                   # HumanEval/0
+python -m rl ornek.py --func not_hesapla -o test_ornek.py
+```
+
 Komut satırından HumanEval'deki bir problemin ya da kendi dosyanın grafiğini çiz:
 
 ```bash
@@ -144,6 +161,12 @@ pytest
 | `graph/cfg_builder.py` | Fonksiyon başına kontrol akış grafiği |
 | `graph/ast_graph.py` | AST ağacını networkx grafiğine çevirme |
 | `graph/visualize.py` | CFG ve AST çizimi |
+| `rl/candidates.py` | Aday test girdisi havuzu |
+| `rl/executor.py` | Adayları ayrı süreçte çalıştırıp satır ve dal kapsamını ölçme |
+| `rl/env.py` | Gymnasium ortamı |
+| `rl/agent.py` | Tabular Q-learning ajanı |
+| `rl/trainer.py` | Eğitim döngüsü ve rastgele seçim karşılaştırması |
+| `rl/testgen.py`, `rl/pipeline.py` | pytest dosyası üretimi ve uçtan uca akış |
 | `metrics/code_metrics.py` | Modül ve fonksiyon bazında kod metrikleri |
 | `ui/app.py` | Streamlit arayüzü |
 | `tests/` | pytest ile white box testler |

@@ -20,12 +20,15 @@ class RLSettings:
     gamma: float = 0.9          # indirim faktörü
     epsilon: float = 1.0        # başlangıç keşif oranı
     epsilon_min: float = 0.05
-    epsilon_decay: float = 0.995
+    epsilon_decay: float = 0.98       # her episode sonunda epsilon *= decay
     episodes: int = 200
     max_tests_per_episode: int = 20
     new_line_reward: float = 1.0
     full_coverage_bonus: float = 5.0
-    test_penalty: float = 0.1
+    test_penalty: float = 0.5         # her ek test için ceza (az testle kapsama)
+    new_branch_reward: float = 0.5     # yeni kapsanan her dal (satır geçişi) için
+    max_candidates: int = 60           # aday girdi havuzunun en büyük boyutu
+    trace_line_limit: int = 200_000    # tek çağrıda izin verilen satır olayı (sonsuz döngü koruması)
 
 
 @dataclass

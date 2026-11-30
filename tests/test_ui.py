@@ -33,3 +33,12 @@ def test_coverage_tab_runs_humaneval_test():
     values = {m.label: m.value for m in at.metric}
     assert values["Cover rate"] == "%100.0"
     assert values["Test sayısı"] == "1"
+
+
+def test_rl_tab_generates_tests():
+    at = _app()
+    rl_button = next(b for b in at.button if b.label == "RL ile test üret")
+    rl_button.click().run(timeout=120)
+    assert not at.exception
+    values = {m.label: m.value for m in at.metric}
+    assert values["Doğrulanan cover rate"] == "%100"

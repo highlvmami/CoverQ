@@ -23,6 +23,10 @@ from graph.ast_graph import build_ast_graph  # noqa: E402
 from graph.cfg_builder import build_cfgs, cyclomatic_complexity  # noqa: E402
 from graph.visualize import draw_ast, draw_cfg  # noqa: E402
 from metrics import METRIC_DESCRIPTIONS, MetricsError, compute_metrics  # noqa: E402
+from rl.executor import ExecutionError  # noqa: E402
+from rl.pipeline import RLRun, generate_tests  # noqa: E402
+
+PIE_COLORS = ["#3B5BDB", "#E8590C", "#8C93A3", "#0E7C86"]
 
 st.set_page_config(page_title="CoverQ", page_icon="🧪", layout="wide")
 
@@ -220,6 +224,100 @@ def _coverage_tab(sample: CodeSample) -> None:
             st.code(result.output or "(boş)")
 
 
+def _top_level_functions(source: str) -> list[str]:
+    import ast
+    return [n.name for n in ast.parse(source).body if isinstance(n, ast.FunctionDef)]
+
+
+def _kind_pie(counts: dict[str, int]):
+    labels = [k for k, v in counts.items() if v]
+    values = [counts[k] for k in labels]
+    fig, ax = plt.subplots(figsize=(3.6, 3.6))
+    ax.pie(values, labels=[f"{k} ({v})" for k, v in zip(labels, values)],
+           colors=PIE_COLORS[: len(values)], startangle=90, counterclock=False,
+           wedgeprops=dict(width=0.42, edgecolor="white"), textprops=dict(fontsize=9))
+    ax.set_aspect("equal")
+    fig.tight_layout()
+    return fig
+
+
+def _rl_tab(sample: CodeSample) -> None:
+    funcs = _top_level_functions(sample.source)
+    if not funcs:
+        st.info("RL test üretimi için modül düzeyinde bir fonksiyon gerekiyor.")
+        return
+    default = funcs.index(sample.entry_point) if sample.entry_point in funcs else len(funcs) - 1
+    c1, c2 = st.columns([2, 1])
+    func = c1.selectbox("Hedef fonksiyon", funcs, index=default, key="rl_func")
+    episodes = c2.slider("Episode", 20, 500, 200, step=20)
+    module = _module_name(sample)
+    key = (sample.task_id, sample.source, func, episodes)
+
+    if st.button("RL ile test üret", type="primary"):
+        bar = st.progress(0.0, text="Aday girdiler çalıştırılıyor...")
+
+        def on_episode(stats) -> None:
+            if stats.episode % 10 == 0 or stats.episode == episodes:
+                bar.progress(stats.episode / episodes,
+                             text=f"Eğitim: episode {stats.episode}/{episodes} · "
+                                  f"{stats.tests} test · ε={stats.epsilon:.2f}")
+        try:
+            run = generate_tests(sample.source, func, episodes=episodes,
+                                 module=module.removesuffix(".py"), callback=on_episode)
+        except (ExecutionError, ValueError) as exc:
+            bar.empty()
+            st.error(f"RL çalıştırılamadı: {exc}")
+            return
+        bar.empty()
+        st.session_state["rl_run"], st.session_state["rl_key"] = run, key
+
+    run: RLRun | None = st.session_state.get("rl_run")
+    if run is None or st.session_state.get("rl_key") != key:
+        st.info("Q-learning ajanı aday girdi havuzundan en az testle en yüksek kapsamı "
+                "sağlayan girdileri seçmeyi öğrenir. Başlatmak için **RL ile test üret**.")
+        return
+
+    b = run.baseline
+    cols = st.columns(5)
+    cols[0].metric("Seçilen test", run.tests)
+    cols[1].metric("Satır kapsamı", f"%{100 * run.coverage:.0f}",
+                   help=f"Aday havuzuyla ulaşılabilen en yüksek: %{100 * run.max_coverage:.0f}")
+    cols[2].metric("Rastgele, aynı test sayısı", f"%{100 * b['coverage_at_k']:.0f}")
+    cols[3].metric("Rastgele, en yüksek kapsam için", f"{b['tests_to_max']:.1f} test")
+    if run.verification:
+        cols[4].metric("Doğrulanan cover rate", f"%{run.verification.cover_rate:.0f}",
+                       help="Üretilen pytest dosyası coverage.py ile çalıştırıldı.")
+
+    left, right = st.columns([2, 1])
+    with left:
+        st.subheader("Eğitim")
+        hist = pd.DataFrame([vars(h) for h in run.history]).set_index("episode")
+        st.caption("Episode başına seçilen test sayısı (azalması öğrenmeyi gösterir)")
+        st.line_chart(hist[["tests"]].rename(columns={"tests": "Test sayısı"}), height=180)
+        st.caption("Episode başına toplam ödül")
+        st.line_chart(hist[["reward"]].rename(columns={"reward": "Ödül"}), height=180,
+                      color="#E8590C")
+        st.caption(f"{len(run.results)} aday girdi · Q-tablosu {run.q_table[0]} durum × "
+                   f"{run.q_table[1]} aksiyon · {run.duration:.1f} sn")
+    with right:
+        st.subheader("Seçilen girdi türleri")
+        fig = _kind_pie(run.kind_counts)
+        st.pyplot(fig, width="stretch")
+        plt.close(fig)
+
+    st.subheader("Ajanın seçtiği testler")
+    st.dataframe(pd.DataFrame([{
+        "Çağrı": r.candidate.call(run.func_name),
+        "Sonuç": f"{r.raised} fırlatır" if r.raised else r.repr,
+        "Tür": r.candidate.kind,
+        "Kapsanan satır": len(r.lines & run.target_lines),
+    } for r in run.selected]), hide_index=True, width="stretch")
+    with st.expander("Üretilen pytest dosyası", expanded=True):
+        st.code(run.test_code, language="python")
+    st.download_button("pytest dosyasını indir", run.test_code,
+                       file_name=f"test_{run.func_name}.py", mime="text/x-python")
+
+
 def main() -> None:
     st.title("CoverQ")
     st.caption("Python kodu için kontrol akış grafiği, kod metrikleri ve RL tabanlı test seçimi")
@@ -236,8 +334,8 @@ def main() -> None:
         st.error(f"Kod ayrıştırılamadı (satır {exc.lineno}): {exc.msg}")
         return
 
-    graph_tab, metrics_tab, coverage_tab = st.tabs(
-        ["Graph (US1)", "Metrikler (US2)", "Cover rate"])
+    graph_tab, metrics_tab, coverage_tab, rl_tab = st.tabs(
+        ["Graph (US1)", "Metrikler (US2)", "Cover rate", "RL test üretimi (US3)"])
     with graph_tab:
         _graph_tab(sample)
     with metrics_tab:
@@ -247,6 +345,8 @@ def main() -> None:
             st.error(str(exc))
     with coverage_tab:
         _coverage_tab(sample)
+    with rl_tab:
+        _rl_tab(sample)
 
 
 main()
