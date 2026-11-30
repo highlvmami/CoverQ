@@ -22,6 +22,11 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 ## Ekran görüntüleri
 
 <p align="center">
+  <img src="docs/screenshots/ui-overview.png" width="80%" alt="Arayüz: tüm analizler tek tıkla">
+</p>
+<p align="center"><sub>Genel bakış: <b>Tüm analizleri çalıştır</b> düğmesi derleme, metrikler, RL ile test üretimi, cover rate, mutation ve kendi testi adımlarını sırayla uygular; adım adım sonuçlar, fonksiyon bazında tablo ve 0-100 arası CoverQ skoru üretir.</sub></p>
+
+<p align="center">
   <img src="docs/screenshots/ui-graph.png" width="49%" alt="Arayüz: kod ve kontrol akış grafiği">
   <img src="docs/screenshots/ui-metrics.png" width="49%" alt="Arayüz: metrik tablosu">
 </p>
@@ -191,6 +196,8 @@ streamlit run ui/app.py
 Kenar çubuğundan bir HumanEval problemi seç, bir `.py` dosyası yükle ya da kodu yapıştır. **Graph** sekmesi fonksiyon başına kontrol akış grafiğini ve AST'yi, **Metrikler** sekmesi tüm metrikleri gösterir ve CSV olarak indirmeye izin verir. **Cover rate** sekmesinde test dosyalarını yükleyip ya da yapıştırıp (HumanEval problemlerinde kendi testi hazır gelir) **Testleri çalıştır** ile kapsamı ölçersin. Testler kaynak kodu `solution` modülü olarak (yüklenen dosyada dosyanın adıyla) içe aktarır.
 
 **Mutation** sekmesinde RL'in ürettiği testleri, HumanEval testini ya da kendi testlerini seçip mutation score, compilation rate ve test süresini görürsün; hayatta kalan mutantlar ayrıca listelenir.
+
+Kenar çubuğundaki **Tüm analizleri çalıştır** düğmesi seçilen koda bütün ölçümleri tek seferde uygular ve sonuçları **Genel bakış** sekmesinde gösterir. CoverQ skoru `0.40 · satır kapsamı + 0.20 · dal kapsamı + 0.30 · mutation score + 0.10 · testlerin geçme oranı` ile hesaplanır; özet JSON/CSV, üretilen testler .py olarak indirilebilir.
 
 **Toplu rapor** sekmesinde veri setini ve örnek sayısını seçip **Değerlendirmeyi başlat** ile tüm örnekleri ölçersin. Bilgisayarda bulunmayan veri setleri için dosya (.zip, .parquet, .jsonl) yükleyebilirsin.
 

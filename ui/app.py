@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -30,8 +31,9 @@ from rl.executor import ExecutionError  # noqa: E402
 from rl.pipeline import RLRun, generate_tests  # noqa: E402
 from batch.datasets import list_datasets, load_dataset, load_folder_dataset, load_table_dataset  # noqa: E402
 from batch.evaluate import evaluate_dataset  # noqa: E402
+from batch.overview import SCORE_TEXT, SCORE_WEIGHTS, FullAnalysis, analyze_sample  # noqa: E402
 from batch.report import COLUMN_TEXT, render_html, save_report, summarize, to_frame  # noqa: E402
-from ui.theme import ACCENT, GREY, WARN, apply_theme, header, kpi, steps  # noqa: E402
+from ui.theme import ACCENT, GREY, WARN, apply_theme, bar_html, header, kpi, steps  # noqa: E402
 
 PIE_COLORS = [ACCENT, WARN, GREY, "#0E7C86"]
 
@@ -549,18 +551,119 @@ def _batch_tab() -> None:
         d3.caption(f"Kaydedildi: {Path(paths['html']).parent}")
 
 
+STEP_ICON = {"tamam": "✅", "atlandı": "➖", "hata": "❌", "bekliyor": "⏳"}
+
+
+def _run_full(sample: CodeSample) -> None:
+    """Kenar çubuğundaki düğme: tüm analizleri sırayla çalıştırır."""
+    bar = st.progress(0.0, text="Analiz başlıyor...")
+
+    def progress(i: int, n: int, text: str) -> None:
+        bar.progress(i / n, text=f"{i + 1}/{n} · {text}")
+
+    analysis = analyze_sample(sample, episodes=st.session_state.get("full_ep", 100),
+                              with_mutation=st.session_state.get("full_mut", True),
+                              callback=progress)
+    bar.empty()
+    st.session_state["full"] = ((sample.task_id, sample.source), analysis)
+
+
+def _full_for(sample: CodeSample) -> FullAnalysis | None:
+    saved = st.session_state.get("full")
+    if saved and saved[0] == (sample.task_id, sample.source):
+        return saved[1]
+    return None
+
+
+def _score_donut(score: float):
+    color = ACCENT if score >= 60 else WARN
+    return _donut([score, 100 - score], [color, "#E8EBF3"], f"{score:.0f}", "CoverQ skoru / 100")
+
+
+def _overview_tab(sample: CodeSample) -> None:
+    a = _full_for(sample)
+    if a is None:
+        st.info("Kenar çubuğundaki **Tüm analizleri çalıştır** düğmesi bu koda menüdeki bütün "
+                "ölçümleri sırayla uygular: derleme, kod metrikleri, her fonksiyon için RL ile "
+                "test üretimi, cover rate ve dal kapsamı, mutation score ve varsa kendi testi. "
+                "Sonuçlar burada adım adım ve toplam skor olarak gösterilir.")
+        return
+
+    left, right = st.columns([1, 2])
+    with left:
+        st.pyplot(_score_donut(a.score))
+        plt.close("all")
+    with right:
+        st.subheader("Skor bileşenleri")
+        parts = a.score_parts()
+        for key, weight in SCORE_WEIGHTS.items():
+            value = parts[key]
+            st.markdown(
+                f"**{SCORE_TEXT[key]}** · %{value:.1f} "
+                f"<span style='color:#5B6272'>(ağırlık %{100 * weight:.0f}, katkı "
+                f"{weight * value:.1f} puan)</span>{bar_html(value, ACCENT if value >= 60 else WARN)}",
+                unsafe_allow_html=True)
+        st.caption("CoverQ skoru = 0.40 · satır kapsamı + 0.20 · dal kapsamı + "
+                   "0.30 · mutation score + 0.10 · testlerin geçme oranı")
+
+    cols = st.columns(5)
+    kpi(cols[0], "Cover rate", f"%{a.cover_rate:.1f}", pct=a.cover_rate)
+    kpi(cols[1], "Dal kapsamı", f"%{a.branch_rate:.1f}", pct=a.branch_rate)
+    kpi(cols[2], "Mutation score", f"%{a.mutation_score:.1f}", pct=a.mutation_score)
+    comp = 100 * a.compilation.rate if a.compilation else 0.0
+    kpi(cols[3], "Compilation rate", f"%{comp:.0f}", pct=comp)
+    kpi(cols[4], "RL / rastgele test", f"{a.tests} / {a.random_tests:g}",
+        pct=100 * a.tests / a.random_tests if a.random_tests else None,
+        help="Aynı kapsama ulaşmak için RL ajanının ve rastgele seçimin gerektirdiği test sayısı")
+
+    st.subheader("Adım adım sonuçlar")
+    steps_df = pd.DataFrame([{"Adım": s.name, "Durum": f"{STEP_ICON[s.status]} {s.status}",
+                              "Ayrıntı": s.detail, "Süre (sn)": s.duration} for s in a.steps])
+    st.dataframe(steps_df, hide_index=True, width="stretch")
+
+    if a.functions:
+        st.subheader("Fonksiyon bazında")
+        funcs = pd.DataFrame([{
+            "Fonksiyon": f.name, "Aday girdi": f.candidates, "RL test": f.tests,
+            "Rastgele test": f.random_tests, "Hedef satır kapsamı %": f.coverage,
+            "Öldürdüğü mutant (modülde)": f"{f.mutants_killed} / {f.mutants_total}" if f.mutants_total
+            else "-", "Hata": f.error} for f in a.functions])
+        st.dataframe(funcs, hide_index=True, width="stretch")
+
+    if a.mutation and a.mutation.total and not a.mutation.error:
+        st.subheader("Mutation: operatörlere göre")
+        ops = pd.DataFrame([{"Operatör": OPERATOR_NAMES.get(op, op), "Toplam": total,
+                             "Öldürülen": killed, "Skor %": round(100 * killed / total, 1)}
+                            for op, (killed, total) in sorted(a.mutation.by_operator().items())])
+        st.dataframe(ops, hide_index=True, width="stretch")
+
+    summary = a.summary()
+    d1, d2, d3 = st.columns(3)
+    d1.download_button("Özet (JSON)", json.dumps({**summary, "steps": [vars(s) for s in a.steps],
+                                                  "functions": [vars(f) for f in a.functions]},
+                                                 ensure_ascii=False, indent=2).encode("utf-8"),
+                       "coverq_ozet.json", "application/json")
+    d2.download_button("Özet (CSV)", pd.DataFrame([summary]).to_csv(index=False)
+                       .encode("utf-8-sig"), "coverq_ozet.csv", "text/csv")
+    if a.test_code:
+        d3.download_button("Üretilen testler (.py)", a.test_code.encode("utf-8"),
+                           f"test_{_module_name(sample).removesuffix('.py')}.py", "text/x-python")
+    st.caption(f"Toplam süre {a.duration:.1f} sn")
+
+
 def _steps(sample: CodeSample | None) -> list[tuple[str, bool]]:
     ss = st.session_state
     sid = sample.task_id if sample else None
+    full = bool(sample) and _full_for(sample) is not None
     def ran(key: str) -> bool:
         value = ss.get(key)
         return bool(sample) and isinstance(value, tuple) and value[0] == sid
     return [
         ("Graph", sample is not None),
         ("Metrikler", sample is not None),
-        ("Cover rate", bool(sample) and ss.get("run_key", (None,))[0] == sid),
-        ("RL test üretimi", ran("rl_key")),
-        ("Mutation", bool(sample) and bool(ss.get("mut")) and ss["mut"][0][0] == sid),
+        ("Cover rate", full or (bool(sample) and ss.get("run_key", (None,))[0] == sid)),
+        ("RL test üretimi", full or ran("rl_key")),
+        ("Mutation", full or (bool(sample) and bool(ss.get("mut")) and ss["mut"][0][0] == sid)),
         ("Toplu rapor", bool(ss.get("batch_results"))),
     ]
 
@@ -568,40 +671,52 @@ def _steps(sample: CodeSample | None) -> list[tuple[str, bool]]:
 def main() -> None:
     sample = _select_source()
     st.sidebar.write("")
+    run_all = False
+    if sample is not None:
+        run_all = st.sidebar.button("Tüm analizleri çalıştır", type="primary", width="stretch",
+                                    help="Menüdeki bütün ölçümleri bu koda sırayla uygular")
+        with st.sidebar.expander("Ayarlar"):
+            st.slider("RL episode", 20, 300, 100, step=10, key="full_ep")
+            st.toggle("Mutation testi", value=True, key="full_mut")
     steps_box = st.sidebar.empty()
     header(sample.task_id if sample else None,
            "Python kodu için kontrol akış grafiği, kod metrikleri ve RL tabanlı test seçimi")
 
-    tabs = st.tabs(["Graph", "Metrikler", "Cover rate", "RL test üretimi",
-                    "Mutation", "Toplu rapor"])
-    with tabs[5]:
+    names = ["Genel bakış", "Graph", "Metrikler", "Cover rate", "RL test üretimi",
+             "Mutation", "Toplu rapor"]
+    tabs = dict(zip(names, st.tabs(names)))
+    with tabs["Toplu rapor"]:
         _batch_tab()
 
     try:
         if sample is None:
-            with tabs[0]:
+            with tabs["Genel bakış"]:
                 st.info("Başlamak için kenar çubuğundan bir HumanEval problemi seçin, "
                         "bir .py dosyası yükleyin ya da kod yapıştırın.")
             return
         try:
             compile(sample.source, sample.task_id, "exec")
         except SyntaxError as exc:
-            with tabs[0]:
+            with tabs["Genel bakış"]:
                 st.error(f"Kod ayrıştırılamadı (satır {exc.lineno}): {exc.msg}")
             return
 
-        with tabs[0]:
+        with tabs["Genel bakış"]:
+            if run_all:
+                _run_full(sample)
+            _overview_tab(sample)
+        with tabs["Graph"]:
             _graph_tab(sample)
-        with tabs[1]:
+        with tabs["Metrikler"]:
             try:
                 _metrics_tab(sample)
             except MetricsError as exc:
                 st.error(str(exc))
-        with tabs[2]:
+        with tabs["Cover rate"]:
             _coverage_tab(sample)
-        with tabs[3]:
+        with tabs["RL test üretimi"]:
             _rl_tab(sample)
-        with tabs[4]:
+        with tabs["Mutation"]:
             _mutation_tab(sample)
     finally:
         # Adım kutusu en son çizilir; böylece bu çalıştırmada biten adımlar da işaretlenir.

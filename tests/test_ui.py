@@ -28,7 +28,7 @@ def test_app_reports_syntax_error():
 
 def test_coverage_tab_runs_humaneval_test():
     at = _app()
-    at.button[0].click().run()
+    next(b for b in at.button if b.label == "Testleri çalıştır").click().run()
     assert not at.exception
     values = {m.label: m.value for m in at.metric}
     assert values["Cover rate"] == "%100.0"
@@ -65,3 +65,14 @@ def test_batch_tab_runs_humaneval():
     values = {m.label: m.value for m in at.metric}
     assert values["Örnek"] == "2"
     assert values["Cover rate"].startswith("%")
+
+
+def test_run_all_button_fills_overview():
+    at = AppTest.from_file(APP, default_timeout=180).run()
+    next(s for s in at.sidebar.slider if s.label == "RL episode").set_value(30).run()
+    next(b for b in at.sidebar.button if b.label == "Tüm analizleri çalıştır").click().run()
+    assert not at.exception
+    values = {m.label: m.value for m in at.metric}
+    assert values["Cover rate"] == "%100.0"
+    assert values["Mutation score"] == "%100.0"
+    assert any("Adım adım" in h.value for h in at.subheader)

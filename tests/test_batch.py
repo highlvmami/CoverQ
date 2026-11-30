@@ -125,3 +125,16 @@ def test_table_dataset_falls_back_to_unique_id(tmp_path):
     path.write_text("\n".join(json.dumps(r) for r in rows))
     assert [s.task_id for s in load_table_dataset(path)] == ["a__a-1-7", "a__a-1-8"]
     assert same_instance("a__a-1-7", "a__a-1") and not same_instance("a__a-12-7", "a__a-1")
+
+
+def test_full_analysis_steps_and_score():
+    from batch.overview import STEPS, analyze_sample
+    seen = []
+    a = analyze_sample(CodeSample("mutlak.py", ABS_SRC, test_code=ABS_TEST), episodes=30,
+                       callback=lambda i, n, t: seen.append(i))
+    assert [s.status for s in a.steps] == ["tamam"] * len(STEPS)
+    assert a.cover_rate == 100.0 and a.score >= 70
+    assert sorted(set(seen)) == list(range(len(STEPS)))
+    assert a.summary()["own_cover_rate"] == 75.0
+    broken = analyze_sample(CodeSample("bozuk", "def f(:\n"))
+    assert broken.steps[0].status == "hata" and broken.score == 0
