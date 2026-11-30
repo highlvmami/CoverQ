@@ -113,6 +113,26 @@ TestGenEval örnekleri Django, sympy, scikit-learn, pytest gibi gerçek projeler
 
 Cover rate tüm modül üzerinden ölçülür; CoverQ modül düzeyindeki fonksiyonlar için test ürettiğinden sınıf metotları kapsam dışında kalır. Bu yüzden değer HumanEval'den düşüktür.
 
+### TestGenEval ana deney sonuçları (300 örnek)
+
+Ana deney TestGenEval'in 1210 dosyasından, TestGenEvalLite'taki projeler (instance'lar) çıkarıldıktan sonra sabit tohumla (42) rastgele seçilen 300 dosya üzerinde yapıldı. Böylece geliştirme ve ödül ayarında kullanılan örnekler ana deneye sızmaz.
+
+```bash
+python -m batch TestGenEval --sample 300 --exclude TestGenEvalLite --workers 8 --episodes 100 --out reports/testgeneval_main
+```
+
+| Ölçüm | Değer |
+|---|---|
+| Ölçülen örnek | 94 / 300 (145 ortam uyumsuz, 59'unda modül düzeyinde fonksiyon yok, 2'sinde test üretilemedi) |
+| Compilation rate (kaynak / üretilen testler) | %100 / %100 |
+| Cover rate (tüm modül) | %30.89 |
+| Dal kapsamı | %8.88 |
+| Mutation score (test üretilen fonksiyonlardaki mutantlar) | %24.22 |
+| Test sayısı: RL / rastgele seçim (aynı kapsam için) | 6.23 / 10.91 |
+| Üretilen testlerin geçme oranı | %97.1 |
+
+RL ajanı aynı kapsama rastgele seçimden yaklaşık %43 daha az testle ulaşıyor; bu oran Lite (5.8 / 10.18) ve HumanEval (2.41 / 3.69) sonuçlarıyla tutarlı.
+
 ## Mimari
 
 Katmanlı mimari kullanılır; her katman ayrı bir pakettir. Ayarlar ve log yönetimi **Singleton** kalıbıyla `core/` altındadır.
