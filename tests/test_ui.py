@@ -42,3 +42,13 @@ def test_rl_tab_generates_tests():
     assert not at.exception
     values = {m.label: m.value for m in at.metric}
     assert values["Doğrulanan cover rate"] == "%100"
+
+
+def test_mutation_tab_with_humaneval_test():
+    at = _app()
+    btn = next(b for b in at.button if b.label == "Mutation testini çalıştır")
+    btn.click().run(timeout=120)
+    assert not at.exception
+    values = {m.label: m.value for m in at.metric}
+    assert values["Compilation rate"] == "%100"
+    assert values["Mutation score"].startswith("%")

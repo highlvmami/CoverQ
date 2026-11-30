@@ -4,7 +4,8 @@
   ikili vektörü (``MultiBinary``).
 * **Aksiyon:** aday girdi havuzundan bir girdi seçmek (``Discrete(n_aday)``).
 * **Ödül:** yeni kapsanan her satır için ``new_line_reward``, her yeni dal için
-  ``new_branch_reward``, ulaşılabilir tüm hedefler kapsanınca ``full_coverage_bonus``;
+  ``new_branch_reward``, (mutasyona duyarlı modda) yeni öldürülen her mutant için
+  ``new_mutant_reward``, ulaşılabilir tüm hedefler kapsanınca ``full_coverage_bonus``;
   her test için ``test_penalty`` kadar ceza. Böylece ajan az testle yüksek kapsamı öğrenir.
 * **Bitiş:** ulaşılabilir her şey kapsandığında (terminated) ya da test sınırı dolduğunda
   (truncated).
@@ -25,7 +26,8 @@ class TestSelectionEnv(gym.Env):
     metadata = {"render_modes": []}
 
     def __init__(self, results: list[CandidateResult], target: frozenset[int],
-                 max_steps: int | None = None) -> None:
+                 max_steps: int | None = None,
+                 kills: list[frozenset[int]] | None = None) -> None:
         super().__init__()
         cfg = Config().rl
         if not results:
@@ -37,13 +39,17 @@ class TestSelectionEnv(gym.Env):
         self.branch_reward = cfg.new_branch_reward
         self.bonus = cfg.full_coverage_bonus
         self.penalty = cfg.test_penalty
+        self.mutant_reward = cfg.new_mutant_reward
+        kills = kills or [frozenset() for _ in results]
 
         usable = [r for r in results if r.usable]
         reach_lines = set().union(*(r.lines for r in usable)) & self.target_lines
         reach_arcs = set().union(*(r.arcs for r in usable))
-        # Hedefler: önce satırlar, sonra dallar; her biri gözlem vektöründe bir bit
+        reach_mutants = set().union(*(k for k, r in zip(kills, results) if r.usable))
+        # Hedefler: satırlar, dallar ve öldürülebilir mutantlar; her biri gözlemde bir bit
         self.goals: list = [("L", ln) for ln in sorted(reach_lines)] + \
-                           [("A", arc) for arc in sorted(reach_arcs)]
+                           [("A", arc) for arc in sorted(reach_arcs)] + \
+                           [("M", m) for m in sorted(reach_mutants)]
         index = {g: i for i, g in enumerate(self.goals)}
         self._goal_masks = np.zeros((len(results), len(self.goals)), dtype=np.int8)
         for a, r in enumerate(results):
@@ -53,7 +59,13 @@ class TestSelectionEnv(gym.Env):
                 self._goal_masks[a, index[("L", ln)]] = 1
             for arc in r.arcs:
                 self._goal_masks[a, index[("A", arc)]] = 1
-        self._is_line = np.array([g[0] == "L" for g in self.goals], dtype=bool)
+            for m in kills[a]:
+                self._goal_masks[a, index[("M", m)]] = 1
+        kinds = np.array([g[0] for g in self.goals])
+        self._is_line = kinds == "L"
+        self._is_arc = kinds == "A"
+        self._is_mutant = kinds == "M"
+        self.n_mutants = int(self._is_mutant.sum())
 
         self.action_space = spaces.Discrete(len(results))
         self.observation_space = spaces.MultiBinary(max(1, len(self.goals)))
@@ -73,6 +85,10 @@ class TestSelectionEnv(gym.Env):
     def line_coverage(self) -> float:
         """Hedef fonksiyonun tüm ifade satırlarına göre kapsam (0-1)."""
         return len(self.covered_lines) / len(self.target_lines) if self.target_lines else 1.0
+
+    @property
+    def killed_mutants(self) -> set[int]:
+        return {g[1] for g, c in zip(self.goals, self._covered) if c and g[0] == "M"}
 
     @property
     def done(self) -> bool:
@@ -97,7 +113,8 @@ class TestSelectionEnv(gym.Env):
         self.selected.append(int(action))
         new = (self._goal_masks[action] == 1) & (self._covered == 0)
         reward = (self.line_reward * int((new & self._is_line).sum())
-                  + self.branch_reward * int((new & ~self._is_line).sum())
+                  + self.branch_reward * int((new & self._is_arc).sum())
+                  + self.mutant_reward * int((new & self._is_mutant).sum())
                   - self.penalty)
         self._covered |= self._goal_masks[action]
         terminated = self.done

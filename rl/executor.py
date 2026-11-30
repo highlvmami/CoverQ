@@ -178,3 +178,105 @@ def execute_candidates(source: str, func_name: str, candidates: list[Candidate],
     log.info("%d aday çalıştırıldı (%d sonsuz döngü sınırına takıldı)", len(results),
              sum(r.budget_exceeded for r in results))
     return results
+
+
+# ---------------------------------------------------------------------------
+# Mutant öldürme matrisi (mutasyona duyarlı ödül için)
+# ---------------------------------------------------------------------------
+_KILL_HARNESS = r'''
+import json, sys
+
+func_name, mutants_path, cands_path, expected_path, out_path, limit = sys.argv[1:7]
+limit = int(limit)
+sys.setrecursionlimit(3000)
+mutants = json.load(open(mutants_path, encoding="utf-8"))
+candidates = json.load(open(cands_path, encoding="utf-8"))
+expected = json.load(open(expected_path, encoding="utf-8"))
+
+
+class _Budget(BaseException):
+    pass
+
+
+def outcome(func, args):
+    count = [0]
+
+    def tracer(frame, event, arg):
+        if frame.f_code.co_filename != "<mutant>":
+            return None
+        if event == "line":
+            count[0] += 1
+            if count[0] > limit:
+                raise _Budget()
+        return tracer
+
+    sys.settrace(tracer)
+    try:
+        value = func(*json.loads(json.dumps(args)))
+    except _Budget:
+        return "budget"
+    except BaseException as exc:
+        return "raise:" + type(exc).__name__
+    finally:
+        sys.settrace(None)
+    try:
+        return "value:" + repr(value)[:300]
+    except BaseException:
+        return "value:<repr>"
+
+
+killed = [[] for _ in candidates]
+for m_index, source in enumerate(mutants):
+    namespace = {"__name__": "coverq_mutant"}
+    try:
+        exec(compile(source, "<mutant>", "exec"), namespace)
+        func = namespace[func_name]
+    except BaseException:
+        for row in killed:
+            row.append(m_index)
+        continue
+    for c_index, args in enumerate(candidates):
+        if expected[c_index] is None:
+            continue
+        if outcome(func, args) != expected[c_index]:
+            killed[c_index].append(m_index)
+json.dump(killed, open(out_path, "w", encoding="utf-8"))
+'''
+
+
+def _expected_outcome(res: CandidateResult) -> str | None:
+    if res.budget_exceeded:
+        return None
+    if res.raised:
+        return "raise:" + res.raised
+    return "value:" + res.repr if res.repr else None
+
+
+def mutant_kill_matrix(func_name: str, results: list[CandidateResult],
+                       mutant_sources: list[str], timeout: float | None = None
+                       ) -> list[frozenset[int]]:
+    """Her aday girdinin hangi mutantları öldürdüğünü (sonucu değiştirdiğini) bulur."""
+    cfg = Config()
+    timeout = timeout or max(cfg.runner.timeout_seconds, 60)
+    with tempfile.TemporaryDirectory(prefix="coverq_kill_") as tmp:
+        work = Path(tmp)
+        (work / "mutants.json").write_text(json.dumps(mutant_sources), encoding="utf-8")
+        (work / "cands.json").write_text(json.dumps([list(r.candidate.args) for r in results]),
+                                         encoding="utf-8")
+        (work / "expected.json").write_text(json.dumps([_expected_outcome(r) for r in results]),
+                                            encoding="utf-8")
+        (work / "harness.py").write_text(_KILL_HARNESS, encoding="utf-8")
+        cmd = [cfg.runner.python_executable or sys.executable, "harness.py", func_name,
+               "mutants.json", "cands.json", "expected.json", "out.json",
+               str(cfg.rl.trace_line_limit // 10)]
+        try:
+            proc = subprocess.run(cmd, cwd=work, capture_output=True, timeout=timeout,
+                                  stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired as exc:
+            raise ExecutionError("Mutant matrisi zaman aşımına uğradı.") from exc
+        out = work / "out.json"
+        if proc.returncode != 0 or not out.exists():
+            err = proc.stderr.decode("utf-8", errors="replace").strip().splitlines()
+            raise ExecutionError(err[-1] if err else "Mutant matrisi hesaplanamadı.")
+        rows = json.loads(out.read_text(encoding="utf-8"))
+    return [frozenset(r) for r in rows]

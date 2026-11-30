@@ -29,6 +29,9 @@ class RLSettings:
     new_branch_reward: float = 0.5     # yeni kapsanan her dal (satır geçişi) için
     max_candidates: int = 60           # aday girdi havuzunun en büyük boyutu
     trace_line_limit: int = 200_000    # tek çağrıda izin verilen satır olayı (sonsuz döngü koruması)
+    mutation_aware: bool = True        # ödüle "yeni öldürülen mutant" da eklensin mi
+    new_mutant_reward: float = 0.5     # yeni öldürülen her mutant için
+    max_mutants: int = 200
 
 
 @dataclass

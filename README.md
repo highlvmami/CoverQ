@@ -33,6 +33,11 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 <p align="center"><sub>RL sekmesi: Q-learning ajanı 20 aday girdiden 5 test seçip %100 kapsama ulaşıyor; rastgele seçim aynı kapsam için ortalama 9.7 test gerektiriyor.</sub></p>
 
 <p align="center">
+  <img src="docs/screenshots/ui-mutation.png" width="80%" alt="Arayüz: mutation score">
+</p>
+<p align="center"><sub>Mutation sekmesi: RL'in ürettiği 8 test 20 mutanttan 19'unu öldürüyor (%95). Hayatta kalan tek mutant hata mesajının metnini değiştiriyor.</sub></p>
+
+<p align="center">
   <img src="docs/screenshots/ui-coverage.png" width="80%" alt="Arayüz: cover rate, test sonuçları ve satır kapsamı">
 </p>
 <p align="center"><sub>Cover rate sekmesi: kod ve testler ayrı süreçte çalıştırılır; kapsanan satırlar yeşil, kapsanmayanlar kırmızı.</sub></p>
@@ -47,7 +52,7 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 </p>
 <p align="center"><sub>Aynı fonksiyonun soyut sözdizimi ağacı (AST).</sub></p>
 
-> Mutation score ve toplu rapor görüntüleri ilgili adımlar tamamlandıkça eklenecek.
+> Toplu rapor görüntüleri US6 tamamlanınca eklenecek.
 
 ## Özellikler
 
@@ -58,7 +63,7 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 | | Cover rate: proje ve test kodu pytest + coverage.py ile ayrı süreçte çalışır; satır ve dal kapsamı, test sayısı, geçen/kalan testler; import hatası, sözdizimi hatası ve zaman aşımı yakalanır | ✅ |
 | **US3** | Q-learning ajanı ile aday girdi havuzundan test seçimi; ödül yeni kapsanan satır ve dallara bağlı; seçilen girdilerden pytest dosyası üretilir ve coverage.py ile doğrulanır; rastgele seçimle karşılaştırma | ✅ |
 | **US4** | Proje ve test kodu yükleme, cover rate ve test sayısını gösteren arayüz | ⏳ |
-| **US5** | Mutation score, test çalışma süresi ve compilation rate | ⏳ |
+| **US5** | Mutation score (7 operatör: aritmetik, karşılaştırma, mantıksal, tekli, sabit, return, atamalı), test çalışma süresi ve compilation rate | ✅ |
 | **US6** | Veri seti bazlı toplu değerlendirme, CSV ve HTML rapor | ⏳ |
 
 ## Nasıl çalışır
@@ -68,8 +73,11 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 - **RL ortamı (Gymnasium).** Durum, o ana kadar kapsanan satır ve dalların ikili vektörüdür. Aksiyon, havuzdan bir girdi seçmektir.
 - **Ödül.** Yeni kapsanan her satır için +1, her yeni dal için +0.5, ulaşılabilir her şey kapsanınca +5 bonus, her test için −0.5 ceza. Böylece ajan az testle yüksek cover rate'i öğrenir.
 - **Ajan.** Tabular Q-learning (`Q(s,a) ← Q(s,a) + α·(r + γ·max Q(s',·) − Q(s,a))`), epsilon-greedy keşif. Eğitimden sonra öğrenilen politika keşifsiz uygulanır, seçilen girdiler kodun verdiği gerçek sonuçlarla pytest dosyasına dönüştürülür.
+- **Mutasyona duyarlı ödül.** İsteğe bağlı olarak (varsayılan açık) her aday girdinin hangi mutantların sonucunu değiştirdiği önceden hesaplanır ve yeni öldürülen her mutant için +0.5 ödül verilir. Böylece ajan yalnızca satırları kapsayan değil, sınır değerleri gerçekten test eden girdileri seçer: `not_hesapla` örneğinde mutation score %60'tan %95'e çıkıyor.
 - **Karşılaştırma.** Aynı havuzdan rastgele seçim 100 kez tekrarlanır; aynı test sayısıyla ulaşılan kapsam ve en yüksek kapsama ulaşmak için gereken test sayısı raporlanır. HumanEval'in 164 probleminde RL ortalama 1.8 testle, rastgele seçim 3.7 testle aynı kapsama ulaşıyor.
-- **Ölçüm.** Seçilen testler `pytest` + `coverage.py` ile ayrı bir süreçte, zaman aşımıyla çalıştırılır; mutation score `mutmut` ile hesaplanır.
+- **Ölçüm.** Seçilen testler `pytest` + `coverage.py` ile ayrı bir süreçte, zaman aşımıyla çalıştırılır.
+- **Mutation testing.** Koda mutmut'taki operatörlerle aynı mantıkta küçük hatalar eklenir (`<` → `<=`, `+` → `-`, `and` → `or`, `85` → `86`, `return x` → `return None` ...). Testlerden en az biri başarısız olursa mutant "öldürülmüş" sayılır; `mutation score = öldürülen / toplam`. Mutmut 3 Windows'ta çalışmadığından CoverQ kendi AST tabanlı motorunu kullanır; tüm mutantlar tek bir alt süreçte çalışır, sonsuz döngüye giren mutantlar "zaman aşımı" olarak kesilir.
+- **Compilation rate.** Python'da derleme, kaynağın bytecode'a çevrilebilmesidir (`py_compile` ile aynı adım). Kaynak ve test dosyalarından derlenebilenlerin oranı raporlanır.
 
 ## Mimari
 
@@ -81,7 +89,7 @@ Katmanlı mimari kullanılır; her katman ayrı bir pakettir. Ayarlar ve log yö
 | `metrics/` | Kod metrikleri (US2) | radon |
 | `core/` | Ayarlar, log, veri seti yükleme, kod ve test çalıştırıcı | pytest, coverage.py, subprocess |
 | `rl/` | RL ortamı ve Q-learning ajanı (US3) | gymnasium, numpy |
-| `evaluation/` | Mutation score, süre, compilation rate (US5) | mutmut |
+| `evaluation/` | Mutation score, süre, compilation rate (US5) | ast (kendi mutasyon motoru) |
 | `batch/` | Toplu test ve veri seti raporu (US6) | pandas |
 | `ui/` | Dosya yükleme, sonuç ve rapor ekranları (US4) | streamlit |
 | `tests/` | White box testler | pytest |
@@ -122,6 +130,8 @@ streamlit run ui/app.py
 ```
 
 Kenar çubuğundan bir HumanEval problemi seç, bir `.py` dosyası yükle ya da kodu yapıştır. **Graph** sekmesi fonksiyon başına kontrol akış grafiğini ve AST'yi, **Metrikler** sekmesi tüm metrikleri gösterir ve CSV olarak indirmeye izin verir. **Cover rate** sekmesinde test dosyalarını yükleyip ya da yapıştırıp (HumanEval problemlerinde kendi testi hazır gelir) **Testleri çalıştır** ile kapsamı ölçersin. Testler kaynak kodu `solution` modülü olarak (yüklenen dosyada dosyanın adıyla) içe aktarır.
+
+**Mutation** sekmesinde RL'in ürettiği testleri, HumanEval testini ya da kendi testlerini seçip mutation score, compilation rate ve test süresini görürsün; hayatta kalan mutantlar ayrıca listelenir.
 
 **RL test üretimi** sekmesinde hedef fonksiyonu seçip **RL ile test üret** ile ajanı eğitirsin; seçilen testler, eğitim grafikleri ve indirilebilir pytest dosyası gösterilir.
 
@@ -167,6 +177,8 @@ pytest
 | `rl/agent.py` | Tabular Q-learning ajanı |
 | `rl/trainer.py` | Eğitim döngüsü ve rastgele seçim karşılaştırması |
 | `rl/testgen.py`, `rl/pipeline.py` | pytest dosyası üretimi ve uçtan uca akış |
+| `evaluation/mutation.py` | Mutant üretimi ve mutation score |
+| `evaluation/compilation.py` | Compilation rate ve test süresi |
 | `metrics/code_metrics.py` | Modül ve fonksiyon bazında kod metrikleri |
 | `ui/app.py` | Streamlit arayüzü |
 | `tests/` | pytest ile white box testler |

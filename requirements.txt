@@ -13,8 +13,8 @@ coverage>=7.4
 gymnasium>=0.29
 numpy>=1.26
 
-# Mutation testing (US5)
-mutmut>=2.4
+# Mutation testing (US5): CoverQ kendi AST tabanlı motorunu kullanır
+# (mutmut 3 Windows'ta çalışmadığı için); ek paket gerekmez.
 
 # Toplu değerlendirme ve rapor (US6)
 pandas>=2.1

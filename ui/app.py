@@ -23,6 +23,9 @@ from graph.ast_graph import build_ast_graph  # noqa: E402
 from graph.cfg_builder import build_cfgs, cyclomatic_complexity  # noqa: E402
 from graph.visualize import draw_ast, draw_cfg  # noqa: E402
 from metrics import METRIC_DESCRIPTIONS, MetricsError, compute_metrics  # noqa: E402
+from evaluation import MutantStatus, compile_check, run_mutation, timing_summary  # noqa: E402
+from evaluation.mutation import OPERATOR_NAMES  # noqa: E402
+from evaluation.mutation import STATUS_TEXT as MUTANT_TEXT  # noqa: E402
 from rl.executor import ExecutionError  # noqa: E402
 from rl.pipeline import RLRun, generate_tests  # noqa: E402
 
@@ -145,12 +148,30 @@ def _highlighted_code(source: str, covered: set[int], missing: set[int]) -> str:
             f'overflow-x:auto">{"".join(rows)}</div>')
 
 
-def _collect_tests(sample: CodeSample, module: str) -> dict[str, str]:
-    """Test kaynağını seçtirir: HumanEval testi, dosya yükleme ya da yapıştırma."""
+def _rl_tests_for(sample: CodeSample) -> str | None:
+    """Bu kaynak için RL sekmesinde üretilmiş test dosyası (varsa)."""
+    run = st.session_state.get("rl_run")
+    key = st.session_state.get("rl_key")
+    if run is not None and key and key[:2] == (sample.task_id, sample.source):
+        return run.test_code
+    return None
+
+
+def _collect_tests(sample: CodeSample, module: str, key: str = "cov") -> dict[str, str]:
+    """Test kaynağını seçtirir: RL testleri, HumanEval testi, dosya yükleme ya da yapıştırma."""
     options = ["Dosya yükle", "Kodu yapıştır"]
     if sample.test_code:
         options.insert(0, "HumanEval testi")
-    choice = st.radio("Test kaynağı", options, horizontal=True)
+    rl_code = _rl_tests_for(sample)
+    if rl_code:
+        options.insert(0, "RL'in ürettiği testler")
+    # Seçenekler değişince (ör. RL testleri oluşunca) varsayılan ilk seçeneğe dönsün
+    choice = st.radio("Test kaynağı", options, horizontal=True,
+                      key=f"{key}_src_{len(options)}")
+    if choice == "RL'in ürettiği testler":
+        with st.expander("RL'in ürettiği pytest dosyası"):
+            st.code(rl_code, language="python")
+        return {f"test_{module}": rl_code}
     if choice == "HumanEval testi":
         code = humaneval_pytest(sample, module.removesuffix(".py"))
         with st.expander("Oluşturulan pytest dosyası"):
@@ -158,14 +179,14 @@ def _collect_tests(sample: CodeSample, module: str) -> dict[str, str]:
         return {f"test_{module}": code}
     if choice == "Dosya yükle":
         uploaded = st.file_uploader("pytest test dosyaları (test_*.py)", type=["py"],
-                                    accept_multiple_files=True)
+                                    accept_multiple_files=True, key=f"{key}_upload")
         tests = {}
         for f in uploaded or []:
             name = f.name if f.name.startswith("test_") else f"test_{f.name}"
             tests[name] = f.getvalue().decode("utf-8", errors="replace")
         return tests
     st.caption(f"Kaynak kod `{module.removesuffix('.py')}` modülü olarak içe aktarılabilir.")
-    code = st.text_area("Test kodu", height=220,
+    code = st.text_area("Test kodu", height=220, key=f"{key}_code",
                         placeholder=f"from {module.removesuffix('.py')} import *\n\n"
                                     "def test_ornek():\n    assert ...")
     return {f"test_{module}": code} if code.strip() else {}
@@ -250,8 +271,10 @@ def _rl_tab(sample: CodeSample) -> None:
     c1, c2 = st.columns([2, 1])
     func = c1.selectbox("Hedef fonksiyon", funcs, index=default, key="rl_func")
     episodes = c2.slider("Episode", 20, 500, 200, step=20)
+    aware = st.toggle("Ödüle mutant öldürmeyi de ekle (mutation score'u artırır)", value=True,
+                      key="rl_aware")
     module = _module_name(sample)
-    key = (sample.task_id, sample.source, func, episodes)
+    key = (sample.task_id, sample.source, func, episodes, aware)
 
     if st.button("RL ile test üret", type="primary"):
         bar = st.progress(0.0, text="Aday girdiler çalıştırılıyor...")
@@ -263,7 +286,8 @@ def _rl_tab(sample: CodeSample) -> None:
                                   f"{stats.tests} test · ε={stats.epsilon:.2f}")
         try:
             run = generate_tests(sample.source, func, episodes=episodes,
-                                 module=module.removesuffix(".py"), callback=on_episode)
+                                 module=module.removesuffix(".py"), callback=on_episode,
+                                 mutation_aware=aware)
         except (ExecutionError, ValueError) as exc:
             bar.empty()
             st.error(f"RL çalıştırılamadı: {exc}")
@@ -297,8 +321,10 @@ def _rl_tab(sample: CodeSample) -> None:
         st.caption("Episode başına toplam ödül")
         st.line_chart(hist[["reward"]].rename(columns={"reward": "Ödül"}), height=180,
                       color="#E8590C")
+        extra = (f" · ödüle mutant öldürme dahil: {run.mutants_killed} / {run.mutants_total} "
+                 "mutant öldürüldü" if run.mutation_aware else "")
         st.caption(f"{len(run.results)} aday girdi · Q-tablosu {run.q_table[0]} durum × "
-                   f"{run.q_table[1]} aksiyon · {run.duration:.1f} sn")
+                   f"{run.q_table[1]} aksiyon · {run.duration:.1f} sn{extra}")
     with right:
         st.subheader("Seçilen girdi türleri")
         fig = _kind_pie(run.kind_counts)
@@ -318,6 +344,90 @@ def _rl_tab(sample: CodeSample) -> None:
                        file_name=f"test_{run.func_name}.py", mime="text/x-python")
 
 
+def _donut(values: list[float], colors: list[str], center: str, sub: str):
+    fig, ax = plt.subplots(figsize=(3.2, 3.2))
+    data = [v for v in values if v > 0] or [1]
+    cols = [c for v, c in zip(values, colors) if v > 0] or ["#E8EBF3"]
+    ax.pie(data, colors=cols, startangle=90, counterclock=False,
+           wedgeprops=dict(width=0.32, edgecolor="white", linewidth=2))
+    ax.text(0, 0.08, center, ha="center", va="center", fontsize=22, fontweight="bold",
+            color="#1B1F2A")
+    ax.text(0, -0.22, sub, ha="center", va="center", fontsize=9, color="#5B6272")
+    ax.set_aspect("equal")
+    fig.tight_layout()
+    return fig
+
+
+def _mutation_tab(sample: CodeSample) -> None:
+    module = _module_name(sample)
+    tests = _collect_tests(sample, module, key="mut")
+    test_code = "\n\n".join(tests.values())
+    key = (sample.task_id, sample.source, test_code)
+    if st.button("Mutation testini çalıştır", type="primary", disabled=not tests):
+        with st.spinner("Mutantlar üretiliyor ve testler çalıştırılıyor..."):
+            report = run_mutation(sample.source, test_code, module=module.removesuffix(".py"))
+            run = run_tests({module: sample.source}, tests)
+            comp = compile_check({module: sample.source, **tests})
+        st.session_state["mut"] = (key, report, run, comp)
+    saved = st.session_state.get("mut")
+    if not saved or saved[0] != key:
+        st.info("Koda küçük hatalar (mutant) eklenir ve testlerin bunları yakalayıp "
+                "yakalamadığı ölçülür. Test kaynağını seçip **Mutation testini çalıştır**.")
+        return
+    _, report, run, comp = saved
+    if report.error:
+        st.error(report.error)
+        return
+
+    timing = timing_summary(run)
+    cols = st.columns(5)
+    cols[0].metric("Mutation score", f"%{100 * report.score:.0f}")
+    cols[1].metric("Öldürülen", f"{report.killed + report.timeout} / {report.total}")
+    cols[2].metric("Hayatta kalan", report.survived)
+    cols[3].metric("Compilation rate", f"%{100 * comp.rate:.0f}",
+                   help="Kaynak ve test dosyalarından bytecode'a derlenebilenlerin oranı")
+    cols[4].metric("Test süresi", f"{timing.tests_total * 1000:.1f} ms",
+                   help=f"Süreç başlatma dahil toplam: {timing.total:.2f} sn · "
+                        f"en yavaş test: {timing.slowest or '-'}")
+
+    left, right = st.columns([1, 2])
+    with left:
+        fig = _donut([report.killed, report.survived, report.timeout],
+                     ["#3B5BDB", "#E8590C", "#8C93A3"], f"%{100 * report.score:.0f}",
+                     f"{report.total} mutant")
+        st.pyplot(fig, width="stretch")
+        plt.close(fig)
+        st.caption(f"Mavi: öldürüldü ({report.killed}) · Turuncu: hayatta kaldı "
+                   f"({report.survived}) · Gri: zaman aşımı ({report.timeout}) · "
+                   f"{report.duration:.2f} sn")
+    with right:
+        st.subheader("Operatörlere göre")
+        for op, (killed, total) in sorted(report.by_operator().items()):
+            st.progress(killed / total,
+                        text=f"{OPERATOR_NAMES.get(op, op)} ({op}): {killed} / {total} öldürüldü")
+        if comp.errors:
+            st.warning("Derlenemeyen dosyalar: " + ", ".join(
+                f"{e.file} (satır {e.line}: {e.message})" for e in comp.errors))
+
+    st.subheader("Mutantlar")
+    only_survived = st.toggle("Yalnızca hayatta kalanları göster", value=report.survived > 0)
+    rows = [{
+        "#": r.mutant.id,
+        "Satır": r.mutant.lineno,
+        "Operatör": r.mutant.operator,
+        "Değişiklik": r.mutant.description,
+        "Durum": MUTANT_TEXT[r.status],
+        "Yakalayan test": r.killed_by,
+    } for r in report.results if not only_survived or r.status is MutantStatus.SURVIVED]
+    if rows:
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    else:
+        st.success("Tüm mutantlar öldürüldü.")
+    if report.survived:
+        st.caption("Hayatta kalan mutantlar, testlerin fark etmediği değişikliklerdir. "
+                   "Bu satırlar için yeni test girdileri eklemek mutation score'u artırır.")
+
+
 def main() -> None:
     st.title("CoverQ")
     st.caption("Python kodu için kontrol akış grafiği, kod metrikleri ve RL tabanlı test seçimi")
@@ -334,8 +444,9 @@ def main() -> None:
         st.error(f"Kod ayrıştırılamadı (satır {exc.lineno}): {exc.msg}")
         return
 
-    graph_tab, metrics_tab, coverage_tab, rl_tab = st.tabs(
-        ["Graph (US1)", "Metrikler (US2)", "Cover rate", "RL test üretimi (US3)"])
+    graph_tab, metrics_tab, coverage_tab, rl_tab, mutation_tab = st.tabs(
+        ["Graph (US1)", "Metrikler (US2)", "Cover rate", "RL test üretimi (US3)",
+         "Mutation (US5)"])
     with graph_tab:
         _graph_tab(sample)
     with metrics_tab:
@@ -347,6 +458,8 @@ def main() -> None:
         _coverage_tab(sample)
     with rl_tab:
         _rl_tab(sample)
+    with mutation_tab:
+        _mutation_tab(sample)
 
 
 main()
