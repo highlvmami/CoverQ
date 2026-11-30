@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
                 if line.strip():
                     done.append(SampleResult(**json.loads(line)))
         wanted = {s.task_id for s in samples}
-        done = [r for r in done if r.sample_id in wanted]
+        done = list({r.sample_id: r for r in done if r.sample_id in wanted}.values())
         finished = {r.sample_id for r in done}
         samples_left = [s for s in samples if s.task_id not in finished]
         print(f"  {len(done)} örnek daha önce bitmiş, {len(samples_left)} örnek kaldı.")

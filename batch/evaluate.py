@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import ast
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
@@ -180,7 +181,11 @@ def evaluate_dataset(dataset: str, samples: list[CodeSample], workers: int = 4,
                      callback=None) -> list[SampleResult]:
     """Tüm örnekleri paralel değerlendirir. ``callback(done, total, result)`` ilerleme için."""
     results: list[SampleResult] = []
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+    # RL eğitimi saf Python olduğundan iş parçacıkları GIL yüzünden tek çekirdekte kalır;
+    # her örnek ayrı süreçte değerlendirilir.
+    ctx = multiprocessing.get_context("spawn")
+    workers = max(1, min(workers, len(samples) or 1))
+    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
         futures = {pool.submit(evaluate_sample, dataset, s, episodes, with_mutation): s
                    for s in samples}
         for future in as_completed(futures):
