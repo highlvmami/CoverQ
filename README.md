@@ -13,6 +13,15 @@
   <img src="https://img.shields.io/badge/Streamlit-FF4B4B?logo=streamlit&logoColor=white" alt="Streamlit">
 </p>
 
+<p>
+  <a href="https://github.com/highlvmami/CoverQ/releases/latest/download/CoverQ-windows.zip">
+    <img src="https://img.shields.io/badge/Windows%20i%C3%A7in%20indir-CoverQ.exe-3B5BDB?style=for-the-badge&logo=windows&logoColor=white" alt="Windows için indir">
+  </a>
+  <br>
+  <a href="https://github.com/highlvmami/CoverQ/releases/latest"><img src="https://img.shields.io/github/v/release/highlvmami/CoverQ?label=s%C3%BCr%C3%BCm&color=3B5BDB" alt="Son sürüm"></a>
+</p>
+<sub>Zip'i açıp <code>CoverQ.exe</code>'yi çalıştırın. Kurulum gerekmez, uygulama açılışta kendini günceller.</sub>
+
 </div>
 
 CoverQ, bir Python projesini ve testlerini alıp kodun ne kadarının test edildiğini ölçer, ardından bir **Q-learning ajanı** ile az sayıda testle yüksek kapsama ulaşan test girdilerini seçer. Kodun kontrol akış grafiğini çizer, 10'dan fazla kod metriği hesaplar, mutation score ile testlerin gerçekten hata yakalayıp yakalamadığını ölçer ve bütün bunları veri setleri üzerinde toplu olarak raporlar.
