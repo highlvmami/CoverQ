@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import logging
 from pathlib import Path
 
@@ -27,6 +28,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--episodes", type=int, help="RL eğitim episode sayısı")
     parser.add_argument("--no-mutation", action="store_true", help="Mutation testini atla")
     parser.add_argument("--out", help="Rapor klasörü")
+    parser.add_argument("--sample", type=int,
+                        help="Rastgele N örnek seç (tohum config'teki random_seed)")
+    parser.add_argument("--exclude", help="Bu veri setindeki örnekleri dışarıda bırak "
+                        "(ör. ana deneyde geliştirme setini: --exclude TestGenEvalLite)")
     parser.add_argument("--resume", action="store_true",
                         help="--out klasöründeki ara sonuçlardan devam et")
     parser.add_argument("--list", action="store_true", help="Veri setlerini listele")
@@ -40,6 +45,12 @@ def main(argv: list[str] | None = None) -> int:
 
     logging.getLogger("coverq").setLevel("WARNING")
     samples = load_dataset(args.dataset, args.path, args.limit)
+    if args.exclude:
+        skip = {s.task_id for s in load_dataset(args.exclude)}
+        samples = [s for s in samples if s.task_id not in skip]
+    if args.sample and args.sample < len(samples):
+        from core.config import Config
+        samples = random.Random(Config().random_seed).sample(samples, args.sample)
     print(f"{args.dataset}: {len(samples)} örnek değerlendiriliyor...")
 
     # Her biten örnek ara sonuç dosyasına yazılır; koşu yarıda kalırsa --resume ile
@@ -53,6 +64,8 @@ def main(argv: list[str] | None = None) -> int:
             for line in checkpoint.read_text(encoding="utf-8").splitlines():
                 if line.strip():
                     done.append(SampleResult(**json.loads(line)))
+        wanted = {s.task_id for s in samples}
+        done = [r for r in done if r.sample_id in wanted]
         finished = {r.sample_id for r in done}
         samples_left = [s for s in samples if s.task_id not in finished]
         print(f"  {len(done)} örnek daha önce bitmiş, {len(samples_left)} örnek kaldı.")
