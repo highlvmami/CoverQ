@@ -98,6 +98,21 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 
 `python -m batch HumanEval --workers 4` ile yeniden üretilebilir; RL 200 bölüm eğitilir, rastgele tohum 42'dir.
 
+### TestGenEvalLite sonuçları (160 örnek)
+
+TestGenEval örnekleri Django, sympy, scikit-learn, pytest gibi gerçek projelerin dosyalarıdır. Dosyalar kurulu kütüphanelere karşı çalıştırılır (`pip install -r requirements-datasets.txt`); göreli importlar dosyanın paket yoluna göre mutlak hale getirilir. Örnekler bu projelerin eski commitlerinden alındığından bir kısmı güncel kütüphane sürümleriyle açılamaz. Bunlar "ortam uyumsuz" (`env_error`) olarak ayrı sayılır; orijinal benchmark bu yüzden her proje sürümü için ayrı Docker imajı kullanır.
+
+| Ölçüm | Değer |
+|---|---|
+| Ölçülen örnek | 55 / 160 (76 ortam uyumsuz, 29'unda modül düzeyinde fonksiyon yok) |
+| Compilation rate (kaynak / üretilen testler) | %100 / %100 |
+| Cover rate (tüm modül) | %34.59 |
+| Mutation score (test üretilen fonksiyonlardaki mutantlar) | %20.67 |
+| Test sayısı: RL / rastgele seçim (aynı kapsam için) | 5.8 / 10.18 |
+| Üretilen testlerin geçme oranı | %99.06 |
+
+Cover rate tüm modül üzerinden ölçülür; CoverQ modül düzeyindeki fonksiyonlar için test ürettiğinden sınıf metotları kapsam dışında kalır. Bu yüzden değer HumanEval'den düşüktür.
+
 ## Mimari
 
 Katmanlı mimari kullanılır; her katman ayrı bir pakettir. Ayarlar ve log yönetimi **Singleton** kalıbıyla `core/` altındadır.

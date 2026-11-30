@@ -171,11 +171,18 @@ def _resolve(tree: ast.AST, path: list):
     return parent, step, node
 
 
-def generate_mutants(source: str, max_mutants: int | None = None) -> list[Mutant]:
-    """Kaynak koddaki her mutasyon noktası için bir mutant üretir."""
+def generate_mutants(source: str, max_mutants: int | None = None,
+                     lines: set[int] | None = None) -> list[Mutant]:
+    """Kaynak koddaki her mutasyon noktası için bir mutant üretir.
+
+    ``lines`` verilirse yalnızca bu satırlardaki noktalar mutasyona uğratılır
+    (ör. test edilen fonksiyonların satırları).
+    """
     tree = ast.parse(source)
     mutants: list[Mutant] = []
     for site in _sites(tree):
+        if lines is not None and site.lineno not in lines:
+            continue
         clone = copy.deepcopy(tree)
         parent, step, node = _resolve(clone, site.path)
         if site.apply == "unwrap":
@@ -338,12 +345,14 @@ for source in mutants[start:]:
 
 
 def run_mutation(source: str, tests: str, module: str = "solution",
-                 max_mutants: int | None = 200, timeout: float | None = None) -> MutationReport:
+                 max_mutants: int | None = 200, timeout: float | None = None,
+                 lines: set[int] | None = None) -> MutationReport:
     """Mutantları üretir ve testlerle çalıştırır.
 
     Args:
         source: test edilen modülün kaynağı (testler ``from <module> import ...`` kullanır).
         tests: pytest tarzı test kodu (``test_*`` fonksiyonları).
+        lines: verilirse yalnızca bu satırlardaki mutantlar üretilir.
     """
     cfg = Config()
     timeout = timeout or max(cfg.runner.timeout_seconds, 60)
@@ -354,7 +363,7 @@ def run_mutation(source: str, tests: str, module: str = "solution",
     except SyntaxError as exc:
         return MutationReport(error=f"Sözdizimi hatası (satır {exc.lineno}): {exc.msg}")
 
-    mutants = generate_mutants(source, max_mutants)
+    mutants = generate_mutants(source, max_mutants, lines)
     if not mutants:
         return MutationReport(error="Kodda mutasyona uğratılabilecek ifade bulunamadı.")
 

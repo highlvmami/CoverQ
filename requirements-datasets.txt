@@ -1,0 +1,12 @@
+# TestGenEval örneklerinin import ettiği kütüphaneler (yalnızca toplu değerlendirme için).
+# Örnekler bu projelerin eski commitlerinden alındığından bazıları güncel sürümlerle
+# açılamaz; raporda "env_error" olarak ayrıca gösterilir.
+django
+sympy
+scikit-learn
+astropy
+xarray
+seaborn
+sphinx
+pylint
+flask

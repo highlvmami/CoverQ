@@ -17,6 +17,7 @@ class CodeSample:
     source: str
     entry_point: str | None = None
     test_code: str | None = None
+    module_path: str | None = None  # gerçek projedeki yolu (ör. sklearn/utils/x.py)
 
 
 def humaneval_path() -> Path:

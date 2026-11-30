@@ -13,6 +13,7 @@ Dosyalar varsayılan olarak ``data/raw/<VeriSetiAdı>/`` altında aranır.
 """
 from __future__ import annotations
 
+import ast
 import json
 import zipfile
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from core.datasets import CodeSample, humaneval_pytest, load_humaneval
 
 _SOURCE_KEYS = ("code_src", "source", "code", "src")
 _TEST_KEYS = ("test_src", "tests", "test", "test_code")
+_PATH_KEYS = ("code_file", "path", "file")
 _ID_KEYS = ("instance_id", "task_id", "id", "name", "code_file")
 
 ROLE_TEXT = {
@@ -62,7 +64,8 @@ def _first_file(folder: Path, patterns: tuple[str, ...]) -> Path | None:
     if not folder.exists():
         return None
     for pattern in patterns:
-        found = sorted(folder.rglob(pattern))
+        # Hugging Face dosyalarında asıl veri "test" bölümüdür; "dev"/"train" yedekte kalır.
+        found = sorted(folder.rglob(pattern), key=lambda f: ("test" not in f.name, f.name))
         if found:
             return found[0]
     return None
@@ -122,7 +125,8 @@ def load_table_dataset(path: str | Path, limit: int | None = None) -> list[CodeS
             continue
         sample_id = _pick(row, _ID_KEYS) or f"satir_{i}"
         samples.append(CodeSample(task_id=str(sample_id), source=source,
-                                  test_code=_pick(row, _TEST_KEYS)))
+                                  test_code=_pick(row, _TEST_KEYS),
+                                  module_path=_pick(row, _PATH_KEYS)))
         if limit and len(samples) >= limit:
             break
     return samples
@@ -177,3 +181,46 @@ def sample_tests(sample: CodeSample, module: str = "solution") -> str | None:
     if sample.entry_point and "def check(" in sample.test_code:
         return humaneval_pytest(sample, module)
     return sample.test_code
+
+
+def absolutize_imports(source: str, module_path: str | None) -> str:
+    """Göreli importları (``from ..utils import x``) dosyanın paket yoluna göre mutlak yapar.
+
+    Gerçek projelerden alınan dosyalar tek başına çalıştırıldığında göreli importlar
+    "no known parent package" hatası verir; mutlak yazılınca kurulu paketten yüklenir.
+    """
+    if not module_path:
+        return source
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return source
+    package = list(Path(module_path).with_suffix("").parts[:-1])
+    if Path(module_path).name == "__init__.py":
+        package = list(Path(module_path).parts[:-1])
+    nodes = [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.level > 0]
+    if not nodes:
+        return source
+    lines = source.splitlines(keepends=True)
+    offsets = [0]
+    for line in lines:
+        offsets.append(offsets[-1] + len(line))
+    out = source
+    for node in sorted(nodes, key=lambda n: (n.lineno, n.col_offset), reverse=True):
+        base = package[:len(package) - (node.level - 1)] if node.level > 1 else package
+        if node.level - 1 > len(package):
+            continue
+        name = ".".join([*base, *([node.module] if node.module else [])])
+        if not name:
+            continue
+        new = ast.unparse(ast.ImportFrom(module=name, names=node.names, level=0))
+        end = offsets[node.end_lineno - 1] + _char_col(lines[node.end_lineno - 1],
+                                                        node.end_col_offset)
+        start = offsets[node.lineno - 1] + _char_col(lines[node.lineno - 1], node.col_offset)
+        out = out[:start] + new + out[end:]
+    return out
+
+
+def _char_col(line: str, byte_col: int) -> int:
+    """ast sütunları UTF-8 bayt cinsindendir; karakter indeksine çevirir."""
+    return len(line.encode("utf-8")[:byte_col].decode("utf-8", errors="ignore"))

@@ -90,3 +90,28 @@ def test_dataset_summary_and_report(tmp_path):
     paths = save_report(results, tmp_path / "rapor")
     assert "Cover rate" in open(paths["html"], encoding="utf-8").read()
     assert open(paths["csv"], encoding="utf-8-sig").readline().startswith("Veri seti")
+
+
+def test_absolutize_relative_imports():
+    from batch.datasets import absolutize_imports
+    src = ("x = 'ş'\nfrom ..utils import (a,\n    b)\nfrom . import c\n"
+           "def f():\n    from .base import d as e\n")
+    out = absolutize_imports(src, "sklearn/preprocessing/label.py")
+    assert "from sklearn.utils import a, b" in out
+    assert "from sklearn.preprocessing import c" in out
+    assert "    from sklearn.preprocessing.base import d as e" in out
+    assert out.startswith("x = 'ş'\n")
+    assert absolutize_imports(src, None) == src
+
+
+def test_table_dataset_keeps_module_path(tmp_path):
+    path = tmp_path / "veri.jsonl"
+    path.write_text(json.dumps({"instance_id": "a", "code_src": ABS_SRC,
+                                "code_file": "paket/mutlak.py"}))
+    assert load_table_dataset(path)[0].module_path == "paket/mutlak.py"
+
+
+def test_import_failure_is_env_error():
+    sample = CodeSample("x", "from olmayan_paket import y\n\ndef f(a):\n    return y(a)\n")
+    res = evaluate_sample("X", sample, episodes=10, with_mutation=False)
+    assert res.status == "env_error" and "olmayan_paket" in res.error

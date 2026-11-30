@@ -14,16 +14,17 @@ from __future__ import annotations
 import ast
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from batch.datasets import sample_tests
+from batch.datasets import absolutize_imports, sample_tests
 from core.datasets import CodeSample
 from core.logger import get_logger
 from core.runner import run_tests
 from evaluation.compilation import compile_check
 from evaluation.mutation import run_mutation
 from metrics.code_metrics import MetricsError, compute_metrics
+from rl.executor import ExecutionError
 from rl.pipeline import generate_tests
 
 log = get_logger("batch")
@@ -35,7 +36,7 @@ MAX_FUNCTIONS = 5  # örnek başına RL ile test üretilecek en fazla fonksiyon
 class SampleResult:
     dataset: str
     sample_id: str
-    status: str = "ok"            # ok, compile_error, no_function, error
+    status: str = "ok"            # ok, compile_error, no_function, env_error, error
     error: str = ""
     compiled: bool = True
     functions: int = 0
@@ -75,11 +76,22 @@ def _target_functions(sample: CodeSample) -> list[str]:
     return funcs[:MAX_FUNCTIONS]
 
 
+def _function_lines(source: str, names: list[str]) -> set[int]:
+    """Verilen modül düzeyi fonksiyonların gövde satırları."""
+    lines: set[int] = set()
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.FunctionDef) and node.name in names:
+            lines.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
+    return lines
+
+
 def evaluate_sample(dataset: str, sample: CodeSample, episodes: int | None = None,
                     with_mutation: bool = True) -> SampleResult:
     started = time.perf_counter()
     res = SampleResult(dataset, sample.task_id)
     module = _module_name(sample)
+    if sample.module_path:
+        sample = replace(sample, source=absolutize_imports(sample.source, sample.module_path))
     try:
         comp = compile_check({f"{module}.py": sample.source})
         res.compiled = comp.rate == 1.0
@@ -95,7 +107,9 @@ def evaluate_sample(dataset: str, sample: CodeSample, episodes: int | None = Non
             res.error = str(exc)
 
         own = sample_tests(sample, module)
-        if own:
+        # Gerçek projelerden gelen testler modülü kendi paket yolundan import eder;
+        # kopyalanan dosyayı ölçmedikleri için karşılaştırma anlamsız olur.
+        if own and not sample.module_path:
             own_run = run_tests({f"{module}.py": sample.source}, {f"test_{module}.py": own})
             res.own_cover_rate = own_run.cover_rate if own_run.ran else None
 
@@ -104,20 +118,29 @@ def evaluate_sample(dataset: str, sample: CodeSample, episodes: int | None = Non
             res.status = "no_function"
             return res
 
-        parts, random_needed = [], []
+        parts, random_needed, env_errors, tested = [], [], [], []
         for func in targets:
             try:
                 run = generate_tests(sample.source, func, episodes=episodes, verify=False,
                                      module=module)
+            except ExecutionError as exc:
+                # Modül içe aktarılamadı: genelde kurulu kütüphane sürümü örneğin
+                # alındığı commit ile uyumsuzdur. Diğer fonksiyonlar da aynı hatayı verir.
+                env_errors.append(str(exc))
+                break
             except Exception as exc:  # noqa: BLE001 - bir fonksiyonun hatası diğerlerini durdurmasın
                 log.warning("%s/%s: RL başarısız: %s", sample.task_id, func, exc)
                 continue
             if not run.selected:
                 continue
             res.rl_functions += 1
+            tested.append(func)
             res.rl_tests += run.tests
             random_needed.append(run.baseline["tests_to_max"])
             parts.append(run.test_code)
+        if not parts and env_errors:
+            res.status, res.error = "env_error", env_errors[0][:300]
+            return res
         if not parts:
             res.status, res.error = "error", "Hiçbir fonksiyon için test üretilemedi."
             return res
@@ -135,7 +158,11 @@ def evaluate_sample(dataset: str, sample: CodeSample, episodes: int | None = Non
             res.status, res.error = "error", run.message
 
         if with_mutation and run.ran:
-            report = run_mutation(sample.source, test_code, module=module)
+            # Gerçek projelerden gelen büyük modüllerde mutantlar yalnızca test üretilen
+            # fonksiyonlarda üretilir; testi hiç yazılmamış sınıfların mutantları skoru
+            # anlamsız biçimde düşürür. Küçük örneklerde (HumanEval) tüm modül kullanılır.
+            lines = _function_lines(sample.source, tested) if sample.module_path else None
+            report = run_mutation(sample.source, test_code, module=module, lines=lines)
             if report.error:
                 res.error = res.error or report.error
             else:
