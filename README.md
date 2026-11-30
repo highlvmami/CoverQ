@@ -30,7 +30,7 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 <p align="center">
   <img src="docs/screenshots/ui-rl.png" width="80%" alt="Arayüz: RL ile test üretimi">
 </p>
-<p align="center"><sub>RL sekmesi: Q-learning ajanı 20 aday girdiden 5 test seçip %100 kapsama ulaşıyor; rastgele seçim aynı kapsam için ortalama 9.7 test gerektiriyor.</sub></p>
+<p align="center"><sub>RL sekmesi: Q-learning ajanı 20 aday girdiden 8 test seçip %100 kapsama ulaşıyor ve 20 mutanttan 19'unu öldürüyor; rastgele seçim aynı kapsam için ortalama 9.7 test gerektiriyor.</sub></p>
 
 <p align="center">
   <img src="docs/screenshots/ui-mutation.png" width="80%" alt="Arayüz: mutation score">
@@ -65,7 +65,7 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 | **US2** | 27 kod metriği: LOC, LLOC, SLOC, yorum ve boş satır, cyclomatic complexity (toplam, ortalama, en yüksek), iç içe geçme derinliği, parametre sayısı, 11 Halstead değeri, maintainability index; fonksiyon bazında tablo ve CSV | ✅ |
 | | Cover rate: proje ve test kodu pytest + coverage.py ile ayrı süreçte çalışır; satır ve dal kapsamı, test sayısı, geçen/kalan testler; import hatası, sözdizimi hatası ve zaman aşımı yakalanır | ✅ |
 | **US3** | Q-learning ajanı ile aday girdi havuzundan test seçimi; ödül yeni kapsanan satır ve dallara bağlı; seçilen girdilerden pytest dosyası üretilir ve coverage.py ile doğrulanır; rastgele seçimle karşılaştırma | ✅ |
-| **US4** | Proje ve test kodu yükleme, cover rate ve test sayısını gösteren arayüz | ⏳ |
+| **US4** | Proje ve test kodu yükleme, cover rate ve test sayısını gösteren arayüz: KPI kartları, ilerleme çubukları, halka grafikler ve analiz adımları kutusu | ✅ |
 | **US5** | Mutation score (7 operatör: aritmetik, karşılaştırma, mantıksal, tekli, sabit, return, atamalı), test çalışma süresi ve compilation rate | ✅ |
 | **US6** | Veri seti bazlı toplu değerlendirme, CSV ve HTML rapor | ✅ |
 

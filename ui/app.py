@@ -31,10 +31,12 @@ from rl.pipeline import RLRun, generate_tests  # noqa: E402
 from batch.datasets import list_datasets, load_dataset, load_folder_dataset, load_table_dataset  # noqa: E402
 from batch.evaluate import evaluate_dataset  # noqa: E402
 from batch.report import COLUMN_TEXT, render_html, save_report, summarize, to_frame  # noqa: E402
+from ui.theme import ACCENT, GREY, WARN, apply_theme, header, kpi, steps  # noqa: E402
 
-PIE_COLORS = ["#3B5BDB", "#E8590C", "#8C93A3", "#0E7C86"]
+PIE_COLORS = [ACCENT, WARN, GREY, "#0E7C86"]
 
-st.set_page_config(page_title="CoverQ", page_icon="🧪", layout="wide")
+st.set_page_config(page_title="CoverQ", page_icon="🔍", layout="wide")
+apply_theme()
 
 
 @st.cache_data(show_spinner=False)
@@ -44,7 +46,7 @@ def _humaneval() -> list[CodeSample]:
 
 def _select_source() -> CodeSample | None:
     """Kenar çubuğunda kod kaynağını seçtirir."""
-    st.sidebar.header("Kaynak kod")
+    st.sidebar.markdown("### Kaynak kod")
     mode = st.sidebar.radio("Kaynak", ["HumanEval", "Dosya yükle", "Kodu yapıştır"],
                             label_visibility="collapsed")
     if mode == "HumanEval":
@@ -75,9 +77,9 @@ def _graph_tab(sample: CodeSample) -> None:
             name = st.selectbox("Fonksiyon", names, index=default)
             cfg = cfgs[name]
             c1, c2, c3 = st.columns(3)
-            c1.metric("Düğüm", cfg.number_of_nodes())
-            c2.metric("Kenar", cfg.number_of_edges())
-            c3.metric("CC (E−N+2)", cyclomatic_complexity(cfg))
+            kpi(c1, "Düğüm", cfg.number_of_nodes())
+            kpi(c2, "Kenar", cfg.number_of_edges())
+            kpi(c3, "CC (E−N+2)", cyclomatic_complexity(cfg))
             st.code(sample.source, language="python", line_numbers=True)
         with right:
             fig = draw_cfg(cfg, title=f"{sample.task_id} · {name}")
@@ -96,12 +98,15 @@ def _metrics_tab(sample: CodeSample) -> None:
     m = compute_metrics(sample.source)
 
     cols = st.columns(6)
-    cols[0].metric("LOC", m.loc)
-    cols[1].metric("SLOC", m.sloc)
-    cols[2].metric("LLOC", m.lloc)
-    cols[3].metric("Ort. CC", m.cc_avg)
-    cols[4].metric("Maks. CC", m.cc_max)
-    cols[5].metric("Maintainability", f"{m.mi} ({m.mi_rank})")
+    kpi(cols[0], "LOC", m.loc)
+    kpi(cols[1], "SLOC", m.sloc)
+    kpi(cols[2], "LLOC", m.lloc)
+    kpi(cols[3], "Ort. CC", m.cc_avg, pct=min(100, 10 * m.cc_avg),
+        color=WARN if m.cc_avg > 10 else ACCENT)
+    kpi(cols[4], "Maks. CC", m.cc_max, pct=min(100, 10 * m.cc_max),
+        color=WARN if m.cc_max > 10 else ACCENT)
+    kpi(cols[5], "Maintainability", f"{m.mi} ({m.mi_rank})", pct=m.mi,
+        color=ACCENT if m.mi >= 20 else WARN)
 
     st.subheader("Tüm metrikler")
     summary = m.summary()
@@ -222,11 +227,13 @@ def _coverage_tab(sample: CodeSample) -> None:
         return
 
     cols = st.columns(5)
-    cols[0].metric("Cover rate", f"%{result.cover_rate:.1f}")
-    cols[1].metric("Dal kapsamı", f"%{100 * result.branch_rate:.1f}")
-    cols[2].metric("Test sayısı", result.tests_total)
-    cols[3].metric("Geçen / Kalan", f"{result.passed} / {result.failed + result.errors}")
-    cols[4].metric("Süre", f"{result.duration:.2f} sn")
+    kpi(cols[0], "Cover rate", f"%{result.cover_rate:.1f}", pct=result.cover_rate)
+    kpi(cols[1], "Dal kapsamı", f"%{100 * result.branch_rate:.1f}", pct=100 * result.branch_rate)
+    kpi(cols[2], "Test sayısı", result.tests_total)
+    total = result.passed + result.failed + result.errors
+    kpi(cols[3], "Geçen / Kalan", f"{result.passed} / {result.failed + result.errors}",
+        pct=100 * result.passed / total if total else 0)
+    kpi(cols[4], "Süre", f"{result.duration:.2f} sn")
 
     fc = result.files.get(module)
     left, right = st.columns([3, 2])
@@ -306,14 +313,16 @@ def _rl_tab(sample: CodeSample) -> None:
 
     b = run.baseline
     cols = st.columns(5)
-    cols[0].metric("Seçilen test", run.tests)
-    cols[1].metric("Satır kapsamı", f"%{100 * run.coverage:.0f}",
-                   help=f"Aday havuzuyla ulaşılabilen en yüksek: %{100 * run.max_coverage:.0f}")
-    cols[2].metric("Rastgele, aynı test sayısı", f"%{100 * b['coverage_at_k']:.0f}")
-    cols[3].metric("Rastgele, en yüksek kapsam için", f"{b['tests_to_max']:.1f} test")
+    kpi(cols[0], "Seçilen test", run.tests)
+    kpi(cols[1], "Satır kapsamı", f"%{100 * run.coverage:.0f}", pct=100 * run.coverage,
+        help=f"Aday havuzuyla ulaşılabilen en yüksek: %{100 * run.max_coverage:.0f}")
+    kpi(cols[2], "Rastgele, aynı test sayısı", f"%{100 * b['coverage_at_k']:.0f}",
+        pct=100 * b["coverage_at_k"], color=WARN)
+    kpi(cols[3], "Rastgele, en yüksek kapsam için", f"{b['tests_to_max']:.1f} test")
     if run.verification:
-        cols[4].metric("Doğrulanan cover rate", f"%{run.verification.cover_rate:.0f}",
-                       help="Üretilen pytest dosyası coverage.py ile çalıştırıldı.")
+        kpi(cols[4], "Doğrulanan cover rate", f"%{run.verification.cover_rate:.0f}",
+            pct=run.verification.cover_rate,
+            help="Üretilen pytest dosyası coverage.py ile çalıştırıldı.")
 
     left, right = st.columns([2, 1])
     with left:
@@ -384,14 +393,16 @@ def _mutation_tab(sample: CodeSample) -> None:
 
     timing = timing_summary(run)
     cols = st.columns(5)
-    cols[0].metric("Mutation score", f"%{100 * report.score:.0f}")
-    cols[1].metric("Öldürülen", f"{report.killed + report.timeout} / {report.total}")
-    cols[2].metric("Hayatta kalan", report.survived)
-    cols[3].metric("Compilation rate", f"%{100 * comp.rate:.0f}",
-                   help="Kaynak ve test dosyalarından bytecode'a derlenebilenlerin oranı")
-    cols[4].metric("Test süresi", f"{timing.tests_total * 1000:.1f} ms",
-                   help=f"Süreç başlatma dahil toplam: {timing.total:.2f} sn · "
-                        f"en yavaş test: {timing.slowest or '-'}")
+    kpi(cols[0], "Mutation score", f"%{100 * report.score:.0f}", pct=100 * report.score)
+    kpi(cols[1], "Öldürülen", f"{report.killed + report.timeout} / {report.total}",
+        pct=100 * (report.killed + report.timeout) / max(1, report.total))
+    kpi(cols[2], "Hayatta kalan", report.survived,
+        pct=100 * report.survived / max(1, report.total), color=WARN)
+    kpi(cols[3], "Compilation rate", f"%{100 * comp.rate:.0f}", pct=100 * comp.rate,
+        help="Kaynak ve test dosyalarından bytecode'a derlenebilenlerin oranı")
+    kpi(cols[4], "Test süresi", f"{timing.tests_total * 1000:.1f} ms",
+        help=f"Süreç başlatma dahil toplam: {timing.total:.2f} sn · "
+             f"en yavaş test: {timing.slowest or '-'}")
 
     left, right = st.columns([1, 2])
     with left:
@@ -494,18 +505,23 @@ def _batch_tab() -> None:
     summary = summarize(results)
     df = to_frame(results)
     k = st.columns(4)
-    k[0].metric("Cover rate", f"%{summary['cover_rate']:.1f}",
-                f"{summary['full_coverage']} örnek %100")
-    k[1].metric("Dal kapsamı", f"%{summary['branch_rate']:.1f}")
-    k[2].metric("Mutation score", f"%{summary['mutation_score']:.1f}")
-    k[3].metric("Compilation rate", f"%{summary['compilation_rate']:.1f}")
+    kpi(k[0], "Cover rate", f"%{summary['cover_rate']:.1f}", pct=summary["cover_rate"],
+        delta=f"{summary['full_coverage']} örnek %100")
+    kpi(k[1], "Dal kapsamı", f"%{summary['branch_rate']:.1f}", pct=summary["branch_rate"])
+    kpi(k[2], "Mutation score", f"%{summary['mutation_score']:.1f}",
+        pct=summary["mutation_score"])
+    kpi(k[3], "Compilation rate", f"%{summary['compilation_rate']:.1f}",
+        pct=summary["compilation_rate"])
     k = st.columns(4)
-    k[0].metric("Örnek", summary["samples"], f"{summary['ok']} başarılı")
-    k[1].metric("RL test (ort.)", summary["rl_tests_avg"],
-                f"rastgele {summary['random_tests_avg']}", delta_color="off")
-    k[2].metric("Test geçme oranı", f"%{summary['test_pass_rate']:.1f}")
+    kpi(k[0], "Örnek", summary["samples"], pct=100 * summary["ok"] / max(1, summary["samples"]),
+        delta=f"{summary['ok']} başarılı")
+    rl, rnd = summary["rl_tests_avg"], summary["random_tests_avg"]
+    kpi(k[1], "RL test (ort.)", rl, pct=100 * rl / rnd if rnd else None,
+        delta=f"rastgele {rnd}", delta_color="off")
+    kpi(k[2], "Test geçme oranı", f"%{summary['test_pass_rate']:.1f}",
+        pct=summary["test_pass_rate"])
     own = summary.get("own_cover_rate")
-    k[3].metric("Kendi testi cover", "-" if own is None else f"%{own:.1f}")
+    kpi(k[3], "Kendi testi cover", "-" if own is None else f"%{own:.1f}", pct=own)
 
     left, right, _ = st.columns([1, 1.3, 0.7])
     with left:
@@ -533,41 +549,63 @@ def _batch_tab() -> None:
         d3.caption(f"Kaydedildi: {Path(paths['html']).parent}")
 
 
-def main() -> None:
-    st.title("CoverQ")
-    st.caption("Python kodu için kontrol akış grafiği, kod metrikleri ve RL tabanlı test seçimi")
+def _steps(sample: CodeSample | None) -> list[tuple[str, bool]]:
+    ss = st.session_state
+    sid = sample.task_id if sample else None
+    def ran(key: str) -> bool:
+        value = ss.get(key)
+        return bool(sample) and isinstance(value, tuple) and value[0] == sid
+    return [
+        ("Graph", sample is not None),
+        ("Metrikler", sample is not None),
+        ("Cover rate", bool(sample) and ss.get("run_key", (None,))[0] == sid),
+        ("RL test üretimi", ran("rl_key")),
+        ("Mutation", bool(sample) and bool(ss.get("mut")) and ss["mut"][0][0] == sid),
+        ("Toplu rapor", bool(ss.get("batch_results"))),
+    ]
 
+
+def main() -> None:
     sample = _select_source()
-    tabs = st.tabs(["Graph (US1)", "Metrikler (US2)", "Cover rate", "RL test üretimi (US3)",
-                    "Mutation (US5)", "Toplu rapor (US6)"])
+    st.sidebar.write("")
+    steps_box = st.sidebar.empty()
+    header(sample.task_id if sample else None,
+           "Python kodu için kontrol akış grafiği, kod metrikleri ve RL tabanlı test seçimi")
+
+    tabs = st.tabs(["Graph", "Metrikler", "Cover rate", "RL test üretimi",
+                    "Mutation", "Toplu rapor"])
     with tabs[5]:
         _batch_tab()
 
-    if sample is None:
-        with tabs[0]:
-            st.info("Başlamak için kenar çubuğundan bir HumanEval problemi seçin, "
-                    "bir .py dosyası yükleyin ya da kod yapıştırın.")
-        return
     try:
-        compile(sample.source, sample.task_id, "exec")
-    except SyntaxError as exc:
-        with tabs[0]:
-            st.error(f"Kod ayrıştırılamadı (satır {exc.lineno}): {exc.msg}")
-        return
-
-    with tabs[0]:
-        _graph_tab(sample)
-    with tabs[1]:
+        if sample is None:
+            with tabs[0]:
+                st.info("Başlamak için kenar çubuğundan bir HumanEval problemi seçin, "
+                        "bir .py dosyası yükleyin ya da kod yapıştırın.")
+            return
         try:
-            _metrics_tab(sample)
-        except MetricsError as exc:
-            st.error(str(exc))
-    with tabs[2]:
-        _coverage_tab(sample)
-    with tabs[3]:
-        _rl_tab(sample)
-    with tabs[4]:
-        _mutation_tab(sample)
+            compile(sample.source, sample.task_id, "exec")
+        except SyntaxError as exc:
+            with tabs[0]:
+                st.error(f"Kod ayrıştırılamadı (satır {exc.lineno}): {exc.msg}")
+            return
+
+        with tabs[0]:
+            _graph_tab(sample)
+        with tabs[1]:
+            try:
+                _metrics_tab(sample)
+            except MetricsError as exc:
+                st.error(str(exc))
+        with tabs[2]:
+            _coverage_tab(sample)
+        with tabs[3]:
+            _rl_tab(sample)
+        with tabs[4]:
+            _mutation_tab(sample)
+    finally:
+        # Adım kutusu en son çizilir; böylece bu çalıştırmada biten adımlar da işaretlenir.
+        steps_box.markdown(steps(_steps(sample)), unsafe_allow_html=True)
 
 
 main()
