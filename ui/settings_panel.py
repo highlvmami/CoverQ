@@ -170,8 +170,13 @@ def _updates(draft: dict) -> None:
         if updater.is_newer(latest.version):
             st.info(T("Yeni sürüm var: **v{v}**", v=latest.version))
             if updater.FROZEN:
-                st.caption(T("Otomatik güncelleme açıksa uygulamayı kapatıp açtığınızda kurulur."))
-                st.link_button(T("İndirme sayfasını aç"), f"{GITHUB_URL}/releases/latest")
+                st.caption(T("Uygulama baştan başlar, yeni sürümü indirip kurar ve kendiliğinden "
+                             "yeniden açılır. Kaydedilmemiş sonuçlar kaybolur."))
+                if st.button(T("Yeniden başlat ve güncelle"), type="primary",
+                             icon=":material/system_update:", key="cq_restart_update"):
+                    from desktop.main import request_restart
+                    request_restart()
+                    st.info(T("Uygulama yeniden başlatılıyor..."))
             elif st.button(T("Şimdi güncelle (git pull)"), key="cq_pull"):
                 with st.spinner(T("Güncelleniyor...")):
                     ok = updater.update_source()

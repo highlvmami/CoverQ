@@ -159,3 +159,33 @@ def test_window_allows_downloads(monkeypatch):
     monkeypatch.setitem(sys.modules, "webview", fake)
     assert desktop_main.run_window() == 0
     assert fake.settings["ALLOW_DOWNLOADS"] is True
+
+
+def test_restart_button_reruns_boot_with_forced_update(monkeypatch):
+    # Ayarlar'daki "Yeniden başlat ve güncelle": açılış baştan, güncelleme denetimiyle tekrarlanır.
+    calls = []
+
+    class Proc:
+        def poll(self):
+            return None
+
+        def terminate(self):
+            calls.append("terminate")
+
+        def wait(self, timeout=None):
+            return 0
+
+    def fake_start(window, state, force_update=False):
+        calls.append(("start", force_update))
+        state["proc"] = Proc()
+        if len([c for c in calls if isinstance(c, tuple)]) == 1:
+            desktop_main.request_restart()      # kullanıcı düğmeye bastı
+        else:
+            state["closed"] = True              # ikinci açılıştan sonra pencere kapandı
+
+    window = type("W", (), {"load_html": lambda self, html: calls.append("splash")})()
+    monkeypatch.setattr(desktop_main, "_start", fake_start)
+    monkeypatch.setattr(desktop_main.time, "sleep", lambda s: None)
+    desktop_main._boot(window, {})
+    assert calls == [("start", False), "terminate", "splash", ("start", True)]
+    assert not desktop_main.restart_flag().exists()

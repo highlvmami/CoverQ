@@ -155,7 +155,64 @@ def auto_update_enabled() -> bool:
         return True
 
 
-def _boot(window, state: dict) -> None:
+def restart_flag() -> Path:
+    """Arayüzün "yeniden başlat ve güncelle" isteğini masaüstü sürecine ileten dosya."""
+    from core.settings import settings_path
+    return settings_path().parent / "restart_update.flag"
+
+
+def request_restart() -> None:
+    """Ayarlar'daki düğme: uygulama baştan başlasın ve güncellemeyi denetleyip kursun."""
+    flag = restart_flag()
+    flag.parent.mkdir(parents=True, exist_ok=True)
+    flag.write_text(str(time.time()), encoding="utf-8")
+
+
+def _watch_restart(window, state: dict, interval: float = 0.7) -> bool:
+    """Arayüz açıkken yeniden başlatma isteğini bekler; istek gelirse True döner."""
+    flag = restart_flag()
+    while not state.get("closed"):
+        if flag.exists():
+            try:
+                flag.unlink()
+            except OSError:
+                pass
+            return True
+        proc = state.get("proc")
+        if proc is not None and proc.poll() is not None:
+            return False   # sunucu kapandı
+        time.sleep(interval)
+    return False
+
+
+def _restart(window, state: dict) -> None:
+    """Sunucuyu kapatır, açılış ekranına döner ve açılışı güncelleme denetimiyle tekrarlar."""
+    from core.version import __version__
+    proc = state.pop("proc", None)
+    if proc is not None and proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    window.load_html(SPLASH.replace("{version}", __version__))
+    time.sleep(0.8)
+
+
+def _boot(window, state: dict, force_update: bool = False) -> None:
+    try:
+        restart_flag().unlink()   # önceki oturumdan kalan istek yok sayılır
+    except OSError:
+        pass
+    while True:
+        _start(window, state, force_update)
+        if not _watch_restart(window, state):
+            return
+        _restart(window, state)
+        force_update = True
+
+
+def _start(window, state: dict, force_update: bool = False) -> None:
     from desktop import updater
 
     status = lambda text: _set_status(window, text)  # noqa: E731
@@ -163,9 +220,12 @@ def _boot(window, state: dict) -> None:
         status(f"v{updater.__version__} sürümüne güncellendi.")
         time.sleep(1.0)
     release = None
-    if auto_update_enabled():
+    if force_update or auto_update_enabled():
         status("Güncellemeler denetleniyor...")
         release = updater.check()
+        if release is None and force_update:
+            status("CoverQ güncel ya da GitHub'a ulaşılamadı; uygulama yeniden başlatılıyor...")
+            time.sleep(1.2)
     if release is not None:
         status(f"Yeni sürüm bulundu: v{release.version}")
         try:
@@ -209,6 +269,7 @@ def run_window() -> int:
                                    width=1440, height=920, min_size=(1000, 680))
 
     def on_closed() -> None:
+        state["closed"] = True
         proc = state.get("proc")
         if proc and proc.poll() is None:
             proc.terminate()

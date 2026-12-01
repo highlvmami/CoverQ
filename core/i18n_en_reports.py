@@ -182,4 +182,11 @@ EN_REPORTS = {
     "Toplam kayıt": "Total entries",
     "Filtreye uyan kayıt yok.": "No entries match the filter.",
     "Log dosyasını indir": "Download log file",
+    # --- güncelleme ---
+    "Uygulama baştan başlar, yeni sürümü indirip kurar ve kendiliğinden yeniden açılır. "
+    "Kaydedilmemiş sonuçlar kaybolur.":
+        "The app starts over, downloads and installs the new version and reopens by itself. "
+        "Unsaved results are lost.",
+    "Yeniden başlat ve güncelle": "Restart and update",
+    "Uygulama yeniden başlatılıyor...": "Restarting the app...",
 }
