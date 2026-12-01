@@ -138,3 +138,17 @@ def test_full_analysis_steps_and_score():
     assert a.summary()["own_cover_rate"] == 75.0
     broken = analyze_sample(CodeSample("bozuk", "def f(:\n"))
     assert broken.steps[0].status == "hata" and broken.score == 0
+
+
+def test_results_are_interpreted_in_paragraphs():
+    from batch.interpret import interpret
+    from batch.overview import analyze_sample
+    a = analyze_sample(CodeSample("mutlak.py", ABS_SRC, test_code=ABS_TEST), episodes=30)
+    sections = dict(interpret(a))
+    assert "Genel değerlendirme" in sections and "Mutation score" in sections
+    assert "/ 100" in sections["Genel değerlendirme"]
+    assert "%100" in sections["Cover rate ve dal kapsamı"]
+    assert "Kendi testi" in sections
+    broken = dict(interpret(analyze_sample(CodeSample("bozuk", "def f(:\n"))))
+    assert list(broken) == ["Genel değerlendirme", "Derleme"]
+    assert "derlenemedi" in broken["Derleme"]

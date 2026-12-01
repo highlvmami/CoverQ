@@ -31,6 +31,7 @@ from rl.executor import ExecutionError  # noqa: E402
 from rl.pipeline import RLRun, generate_tests  # noqa: E402
 from batch.datasets import list_datasets, load_dataset, load_folder_dataset, load_table_dataset  # noqa: E402
 from batch.evaluate import evaluate_dataset  # noqa: E402
+from batch.interpret import interpret  # noqa: E402
 from batch.overview import SCORE_TEXT, SCORE_WEIGHTS, FullAnalysis, analyze_sample  # noqa: E402
 from batch.report import COLUMN_TEXT, render_html, save_report, summarize, to_frame  # noqa: E402
 from core import settings  # noqa: E402
@@ -693,7 +694,8 @@ def _overview_tab(sample: CodeSample) -> None:
     summary = a.summary()
     d1, d2, d3 = st.columns(3)
     d1.download_button(T("Özet (JSON)"), json.dumps({**summary, "steps": [vars(s) for s in a.steps],
-                                                  "functions": [vars(f) for f in a.functions]},
+                                                  "functions": [vars(f) for f in a.functions],
+                                                  "interpretation": dict(interpret(a))},
                                                  ensure_ascii=False, indent=2).encode("utf-8"),
                        "coverq_ozet.json", "application/json")
     d2.download_button(T("Özet (CSV)"), pd.DataFrame([summary]).to_csv(index=False)
@@ -702,6 +704,10 @@ def _overview_tab(sample: CodeSample) -> None:
         d3.download_button(T("Üretilen testler (.py)"), a.test_code.encode("utf-8"),
                            f"test_{_module_name(sample).removesuffix('.py')}.py", "text/x-python")
     st.caption(T("Toplam süre {d} sn", d=f"{a.duration:.1f}"))
+
+    st.subheader(T("Sonuçların yorumu"))
+    for title, text in interpret(a):
+        st.markdown(f"**{title}.** {text}")
 
 
 def _syntax_error(sample: CodeSample, exc: SyntaxError) -> None:

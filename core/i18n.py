@@ -14,6 +14,6 @@ def language() -> str:
     return Config().language
 
 
-def tr(text: str, **values) -> str:
+def tr(text: str, /, **values) -> str:
     out = EN.get(text, text) if language() == "en" else text
     return out.format(**values) if values else out

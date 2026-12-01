@@ -527,4 +527,121 @@ EN: dict[str, str] = {
     "Python'da `else if` yerine `elif` yazılır.": "In Python write `elif` instead of `else if`.",
     "Python'da `True`, `False` ve `None` büyük harfle başlar.":
         "In Python `True`, `False` and `None` start with a capital letter.",
+    # --- sonuçların yorumu (batch/interpret.py) ---
+    "Sonuçların yorumu": "What the results mean",
+    "Genel değerlendirme": "Overall assessment",
+    "Kod metrikleri": "Code metrics",
+    "Cover rate ve dal kapsamı": "Cover rate and branch coverage",
+    "çok iyi": "a very good",
+    "iyi": "a good",
+    "orta": "an average",
+    "zayıf": "a weak",
+    "CoverQ skoru {score} / 100 ile {band} düzeyde. Skor; satır kapsamı, dal kapsamı, mutation "
+    "score ve testlerin geçme oranının Ayarlar'daki ağırlıklarla ortalamasıdır.":
+        "A CoverQ score of {score} / 100 is {band} level. The score is the average of line "
+        "coverage, branch coverage, mutation score and test pass rate, weighted as set in "
+        "Settings.",
+    "En güçlü yan {best} ({bv}), en zayıf yan {worst} ({wv}); skoru yükseltmek için önce buna "
+    "bakmak gerekir.":
+        "The strongest part is {best} ({bv}) and the weakest is {worst} ({wv}); that is the "
+        "first thing to look at to raise the score.",
+    "Bileşenler birbirine yakın; belirgin bir zayıf nokta yok.":
+        "The components are close to each other; there is no clear weak spot.",
+    "Kod bytecode'a derlenemedi, bu yüzden diğer ölçümler yapılamadı. Derleme, kodun Python "
+    "tarafından çalıştırılabilir olup olmadığını denetler. Hata: {err}":
+        "The code did not compile to bytecode, so the other measurements could not run. "
+        "Compilation checks whether Python can run the code at all. Error: {err}",
+    "Derleme, kaynak kodun ve üretilen test dosyasının Python tarafından çalıştırılabilir "
+    "bytecode'a çevrilip çevrilemediğini denetler. Compilation rate {rate}: {text}":
+        "Compilation checks whether the source code and the generated test file can be turned "
+        "into bytecode that Python can run. Compilation rate {rate}: {text}",
+    "tüm dosyalar sorunsuz derlendi.": "every file compiled without problems.",
+    "bazı dosyalar derlenemedi; bu dosyalardaki testler çalışmaz.":
+        "some files did not compile; the tests in them cannot run.",
+    "fonksiyonlar basit ve az dallanmalı; test etmesi kolay":
+        "the functions are simple with few branches, so they are easy to test",
+    "orta karmaşıklıkta; her dal için ayrı test girdisi gerekir":
+        "moderately complex; each branch needs its own test input",
+    "en karmaşık fonksiyon yüksek dallanmaya sahip; tam kapsam için çok sayıda test gerekir ve "
+    "bölünmesi düşünülebilir":
+        "the most complex function branches a lot; full coverage needs many tests and it may "
+        "be worth splitting it up",
+    "kodun bakımı kolay": "the code is easy to maintain",
+    "kodun bakımı orta zorlukta": "the code is moderately hard to maintain",
+    "kodun bakımı zor": "the code is hard to maintain",
+    "Kod {loc} satır ({sloc} kaynak satırı) ve {f} fonksiyondan oluşuyor. Cyclomatic complexity "
+    "bir fonksiyondaki bağımsız yol sayısıdır; ortalama {avg}, en yüksek {max}: {cc}. "
+    "Maintainability index {mi} ({rank}): {mitext}.":
+        "The code has {loc} lines ({sloc} source lines) and {f} functions. Cyclomatic "
+        "complexity is the number of independent paths through a function; the average is "
+        "{avg} and the highest is {max}: {cc}. Maintainability index {mi} ({rank}): {mitext}.",
+    "RL test üretimi yapılmadı: {why} Q-learning ajanı yalnızca parametre alan modül düzeyi "
+    "fonksiyonlar için girdi seçebilir.":
+        "RL test generation did not run: {why} The Q-learning agent can only choose inputs "
+        "for module-level functions that take parameters.",
+    "RL test üretimi başarısız oldu: {err}": "RL test generation failed: {err}",
+    "Q-learning ajanı her fonksiyon için aday girdi havuzundan, en az testle en yüksek kapsamı "
+    "veren girdileri seçmeyi öğrendi. {f} fonksiyon için toplam {t} test seçti.":
+        "For each function the Q-learning agent learned to pick, from a pool of candidate "
+        "inputs, the inputs that give the highest coverage with the fewest tests. It selected "
+        "{t} tests in total for {f} functions.",
+    "Rastgele seçim aynı kapsama ancak ortalama {r} testle ulaşıyor; ajan testleri {x} kat daha "
+    "verimli seçti.":
+        "Random selection needs {r} tests on average to reach the same coverage; the agent "
+        "chose its tests {x} times more efficiently.",
+    "Rastgele seçim de benzer sayıda testle ({r}) aynı kapsama ulaşıyor; bu kod için girdi "
+    "seçimi zor değil.":
+        "Random selection reaches the same coverage with a similar number of tests ({r}); "
+        "picking inputs is not hard for this code.",
+    "Cover rate, testler çalışırken kodun satırlarından kaçının en az bir kez çalıştığını "
+    "gösterir; dal kapsamı ise her if/döngü kararının hem doğru hem yanlış yönünün denenip "
+    "denenmediğini ölçer. Satır kapsamı {c}, dal kapsamı {b}.":
+        "Cover rate shows how many of the code's lines ran at least once during the tests; "
+        "branch coverage measures whether both the true and the false side of every if/loop "
+        "decision was tried. Line coverage is {c} and branch coverage is {b}.",
+    "Kodun bütün satırları ve bütün dalları en az bir testte çalıştı.":
+        "Every line and every branch of the code ran in at least one test.",
+    "Bütün satırlar çalıştı ama bazı koşulların bir yönü hiç denenmedi; bu koşullar için karşı "
+    "yönü tetikleyen girdiler eklenmeli.":
+        "Every line ran, but one side of some conditions was never tried; inputs that trigger "
+        "the other side should be added.",
+    "Hiç çalışmayan satırlar: {lines}. Bu satırlara ulaşan girdiler eklenmedikçe buradaki "
+    "hatalar testlerle yakalanamaz.":
+        "Lines that never ran: {lines}. Bugs in these lines cannot be caught by tests until "
+        "inputs that reach them are added.",
+    "Testlerin geçme oranı {p} ({ok} / {n}). Üretilen testler fonksiyonun bugünkü davranışını "
+    "kaydeder (regresyon testi): kod ileride değişip farklı sonuç verirse bu testler bunu "
+    "yakalar.":
+        "The test pass rate is {p} ({ok} / {n}). The generated tests record how the function "
+        "behaves today (regression tests): if the code later changes and gives a different "
+        "result, these tests will catch it.",
+    "Kalan testler, fonksiyonun aynı girdiye her seferinde aynı sonucu vermediğini "
+    "(rastgelelik, zaman, dış kaynak) gösteriyor olabilir.":
+        "Failing tests may mean the function does not always give the same result for the "
+        "same input (randomness, time, external resources).",
+    "Mutation testi yapılmadı: {why}": "Mutation testing did not run: {why}",
+    "Mutation testi tamamlanamadı: {err}": "Mutation testing could not finish: {err}",
+    "Mutation testi koda bilerek küçük hatalar (mutant) ekler, ör. `+` yerine `-`, `<` yerine "
+    "`<=`, ve testlerin bu hataları fark edip etmediğine bakar. Kapsam yalnızca satırın "
+    "çalıştığını söyler; mutation score testlerin sonucu gerçekten denetleyip denetlemediğini "
+    "gösterir. {n} mutantın {k} tanesi yakalandı, mutation score {s}.":
+        "Mutation testing deliberately injects small faults (mutants) into the code, e.g. `-` "
+        "instead of `+` or `<=` instead of `<`, and checks whether the tests notice them. "
+        "Coverage only says a line ran; the mutation score shows whether the tests really "
+        "check the result. {k} of {n} mutants were caught, a mutation score of {s}.",
+    "Hiçbir mutant hayatta kalmadı; testler koddaki küçük değişikliklere karşı çok hassas.":
+        "No mutant survived; the tests are very sensitive to small changes in the code.",
+    "{s} mutant hayatta kaldı, yani bu değişiklikler yapılsa testler yine geçerdi. En çok "
+    "kaçırılan türler: {ops}. Bu noktalarda sınır değerlerini ve sonucu daha sıkı denetleyen "
+    "testler eklemek skoru artırır.":
+        "{s} mutants survived, meaning the tests would still pass if these changes were made. "
+        "Most missed kinds: {ops}. Adding tests that check boundary values and the result "
+        "more strictly at these points raises the score.",
+    "Örneğin kendi testi kodun {c} kadarını çalıştırıyor.":
+        "The sample's own test runs {c} of the code.",
+    "RL'in ürettiği testler ({rl}) kendi testinden daha fazla satır kapsıyor.":
+        "The tests generated by RL ({rl}) cover more lines than its own test.",
+    "Kendi testi RL'in ürettiği testlerden ({rl}) daha fazla satır kapsıyor.":
+        "Its own test covers more lines than the tests generated by RL ({rl}).",
+    "RL'in ürettiği testlerle aynı kapsamda.": "That is the same coverage as the RL tests.",
 }

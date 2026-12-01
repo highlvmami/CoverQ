@@ -77,3 +77,5 @@ def test_run_all_button_fills_overview():
     assert values["Cover rate"] == "%100.0"
     assert values["Mutation score"] == "%100.0"
     assert any("Adım adım" in h.value for h in at.subheader)
+    assert any("yorumu" in h.value for h in at.subheader)
+    assert any(m.value.startswith("**Mutation score.**") for m in at.markdown)

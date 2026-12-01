@@ -100,7 +100,7 @@ def test_every_ui_text_has_english_translation():
     root = Path(__file__).resolve().parent.parent
     missing = []
     for name in ["ui/app.py", "ui/settings_panel.py", "ui/theme.py", "batch/overview.py",
-                 "batch/report.py"]:
+                 "batch/report.py", "batch/interpret.py", "core/syntax_help.py"]:
         for node in ast.walk(ast.parse((root / name).read_text(encoding="utf-8"))):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                     and node.func.id in ("T", "tr") and node.args
