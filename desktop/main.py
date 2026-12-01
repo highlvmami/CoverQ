@@ -146,12 +146,23 @@ def _set_status(window, text: str) -> None:
         pass
 
 
+def auto_update_enabled() -> bool:
+    """Ayarlar > Güncellemeler'deki otomatik güncelleme seçeneği."""
+    try:
+        from core import settings
+        return bool(settings.load()["updates"]["auto"])
+    except Exception:  # noqa: BLE001 - ayar okunamazsa varsayılan: açık
+        return True
+
+
 def _boot(window, state: dict) -> None:
     from desktop import updater
 
     status = lambda text: _set_status(window, text)  # noqa: E731
-    status("Güncellemeler denetleniyor...")
-    release = updater.check()
+    release = None
+    if auto_update_enabled():
+        status("Güncellemeler denetleniyor...")
+        release = updater.check()
     if release is not None:
         status(f"Yeni sürüm bulundu: v{release.version}")
         try:

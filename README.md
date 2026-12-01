@@ -83,6 +83,7 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 | **US4** | Proje ve test kodu yükleme, cover rate ve test sayısını gösteren arayüz: KPI kartları, ilerleme çubukları, halka grafikler ve analiz adımları kutusu | ✅ |
 | **US5** | Mutation score (7 operatör: aritmetik, karşılaştırma, mantıksal, tekli, sabit, return, atamalı), test çalışma süresi ve compilation rate | ✅ |
 | **US6** | Veri seti bazlı toplu değerlendirme, CSV ve HTML rapor | ✅ |
+| | Ayarlar paneli: analiz varsayılanları, skor ağırlıkları, güncellemeler, klasörler, bakım, koyu tema, yazı boyutu, Türkçe/İngilizce arayüz | ✅ |
 
 ## Nasıl çalışır
 
@@ -206,7 +207,7 @@ pip install -r requirements.txt
 
 <p align="center"><img src="docs/screenshots/kurulum-sihirbazi.png" width="49%" alt="Kurulum sihirbazı: indirilen dosyaların listesi"> <img src="docs/screenshots/kurulum-bitti.png" width="49%" alt="Kurulum sihirbazı: özet"></p>
 
-- **Otomatik güncelleme:** Uygulama her açılışta GitHub'daki son sürümü denetler. Daha yeni bir sürüm varsa indirir, kendini günceller ve yeniden başlar. İnternet yoksa mevcut sürümle açılır.
+- **Otomatik güncelleme:** Uygulama her açılışta GitHub'daki son sürümü denetler. Daha yeni bir sürüm varsa indirir, kendini günceller ve yeniden başlar. İnternet yoksa mevcut sürümle açılır. Ayarlar > Güncellemeler'den kapatılabilir.
 - Raporlar ve loglar `Kullanıcı klasörü\CoverQ` altına yazılır.
 - Kaynak koddan pencereli sürümü çalıştırmak için: `pip install -r requirements-desktop.txt` ve `python -m desktop` (kaynak koddan çalışırken güncelleme `git pull` ile yapılır).
 
@@ -224,11 +225,25 @@ Kenar çubuğundan bir HumanEval problemi seç, bir `.py` dosyası yükle ya da 
 
 **Mutation** sekmesinde RL'in ürettiği testleri, HumanEval testini ya da kendi testlerini seçip mutation score, compilation rate ve test süresini görürsün; hayatta kalan mutantlar ayrıca listelenir.
 
-Kenar çubuğundaki **Tüm analizleri çalıştır** düğmesi seçilen koda bütün ölçümleri tek seferde uygular ve sonuçları **Genel bakış** sekmesinde gösterir. CoverQ skoru `0.40 · satır kapsamı + 0.20 · dal kapsamı + 0.30 · mutation score + 0.10 · testlerin geçme oranı` ile hesaplanır; özet JSON/CSV, üretilen testler .py olarak indirilebilir.
+Kenar çubuğundaki **Tüm analizleri çalıştır** düğmesi seçilen koda bütün ölçümleri tek seferde uygular ve sonuçları **Genel bakış** sekmesinde gösterir. CoverQ skoru varsayılan olarak `0.40 · satır kapsamı + 0.20 · dal kapsamı + 0.30 · mutation score + 0.10 · testlerin geçme oranı` ile hesaplanır (ağırlıklar Ayarlar'dan değiştirilebilir); özet JSON/CSV, üretilen testler .py olarak indirilebilir.
 
 **Toplu rapor** sekmesinde veri setini ve örnek sayısını seçip **Değerlendirmeyi başlat** ile tüm örnekleri ölçersin. Bilgisayarda bulunmayan veri setleri için dosya (.zip, .parquet, .jsonl) yükleyebilirsin.
 
 **RL test üretimi** sekmesinde hedef fonksiyonu seçip **RL ile test üret** ile ajanı eğitirsin; seçilen testler, eğitim grafikleri ve indirilebilir pytest dosyası gösterilir.
+
+Kenar çubuğunun altındaki **Ayarlar** düğmesi şu bölümleri açar:
+
+| Bölüm | İçerik |
+|---|---|
+| Analiz | RL episode sayısı, mutation testi aç/kapa, test zaman aşımı, toplu değerlendirmede işçi sayısı, rastgelelik tohumu (seed) |
+| Skor | CoverQ skorunun dört ağırlığı; biri değişince diğerleri oranını koruyarak ayarlanır, toplam hep %100 |
+| Görünüm | Koyu tema, yazı boyutu, arayüz dili (Türkçe / English) |
+| Güncellemeler | Kurulu sürüm, **Şimdi denetle**, açılışta otomatik güncelleme, sürüm notları |
+| Klasörler | Rapor, log ve veri seti klasörlerini görme, değiştirme ve dosya gezgininde açma |
+| Bakım | Önbelleği ve logları temizleme, ayarları sıfırlama, ayarları JSON olarak dışa/içe aktarma |
+| Hakkında | Sürüm, GitHub bağlantısı, Python ve kütüphane sürümleri |
+
+Ayarlar `Kullanıcı klasörü/CoverQ/settings.json` dosyasında saklanır (`COVERQ_SETTINGS` ortam değişkeniyle başka bir dosya gösterilebilir) ve toplu değerlendirmenin alt süreçleri dahil her yerde geçerlidir.
 
 Komut satırından RL ile test üret:
 
@@ -269,6 +284,9 @@ pytest
 |---|---|
 | `core/singleton.py` | Thread-safe Singleton metasınıfı |
 | `core/config.py` | Ayarlar: RL hiperparametreleri, zaman aşımı, veri seti rolleri |
+| `core/settings.py` | Kullanıcı ayarlarını (Ayarlar paneli) saklama, doğrulama, skor ağırlıkları |
+| `core/i18n.py`, `core/i18n_en.py` | Arayüz dili: Türkçe metinlerin İngilizce karşılıkları |
+| `core/maintenance.py` | Önbellek/log temizleme ve klasör açma |
 | `core/logger.py` | Konsol ve `logs/coverq.log` için ortak logger |
 | `core/datasets.py` | HumanEval ve tek dosya yükleyicileri, HumanEval testini pytest'e çevirme |
 | `core/runner.py` | pytest + coverage.py çalıştırıcısı, cover rate ve test sonuçları |
@@ -285,6 +303,7 @@ pytest
 | `evaluation/compilation.py` | Compilation rate ve test süresi |
 | `metrics/code_metrics.py` | Modül ve fonksiyon bazında kod metrikleri |
 | `ui/app.py` | Streamlit arayüzü |
+| `ui/settings_panel.py` | Ayarlar düğmesi ve penceresi |
 | `tests/` | pytest ile white box testler |
 
 ## Proje yönetimi

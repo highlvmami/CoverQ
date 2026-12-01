@@ -20,7 +20,7 @@ def test_app_loads_humaneval_0():
 
 def test_app_reports_syntax_error():
     at = _app()
-    at.sidebar.radio[0].set_value("Kodu yapıştır").run()
+    at.sidebar.radio[0].set_value("paste").run()
     at.sidebar.text_area[0].input("def f(:\n    pass\n").run()
     assert not at.exception
     assert any("ayrıştırılamadı" in e.value for e in at.error)

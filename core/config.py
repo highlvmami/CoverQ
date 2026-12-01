@@ -76,6 +76,32 @@ class Config(metaclass=SingletonMeta):
         self.rl = RLSettings()
         self.runner = RunnerSettings()
         self.datasets = DatasetSettings()
+        self.score_weights: dict[str, float] = {"cover": 0.40, "branch": 0.20,
+                                                "mutation": 0.30, "pass": 0.10}
+        self.language: str = "tr"
+        self.auto_update: bool = True
+        self.default_dirs: dict[str, Path] = {"reports": self.reports_dir,
+                                              "logs": self.log_dir, "data": self.raw_dir}
+        # Kullanıcının Ayarlar panelinde kaydettiği değerler (~/CoverQ/settings.json)
+        from core import settings
+        self.apply_settings(settings.load())
+
+    def apply_settings(self, data: dict[str, Any]) -> None:
+        """Ayarlar panelindeki değerleri bu nesneye uygular."""
+        from core.settings import score_fractions
+        analysis = data["analysis"]
+        self.random_seed = int(analysis["seed"])
+        self.runner.timeout_seconds = int(analysis["timeout"])
+        self.score_weights = score_fractions(data["weights"])
+        self.language = data["appearance"]["language"]
+        self.auto_update = bool(data["updates"]["auto"])
+        folders = data["folders"]
+        self.reports_dir = Path(folders["reports"]).expanduser() if folders["reports"] \
+            else self.default_dirs["reports"]
+        self.log_dir = Path(folders["logs"]).expanduser() if folders["logs"] \
+            else self.default_dirs["logs"]
+        self.raw_dir = Path(folders["data"]).expanduser() if folders["data"] \
+            else self.default_dirs["data"]
 
     def load_json(self, path: str | Path) -> None:
         """JSON dosyasındaki değerlerle ayarları günceller."""

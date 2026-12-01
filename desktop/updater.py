@@ -51,9 +51,9 @@ def is_newer(remote: str, local: str = __version__) -> bool:
     return parse_version(remote) > parse_version(local)
 
 
-def latest_release(timeout: float = 4.0) -> Release | None:
+def latest_release(timeout: float = 4.0, url: str = API) -> Release | None:
     """GitHub'daki son sürüm; ağ hatasında ``None``."""
-    request = urllib.request.Request(API, headers={"Accept": "application/vnd.github+json",
+    request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
                                                    "User-Agent": "CoverQ-updater"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as resp:
@@ -66,6 +66,12 @@ def latest_release(timeout: float = 4.0) -> Release | None:
     asset = next((a.get("browser_download_url") for a in data.get("assets", [])
                   if str(a.get("name", "")).endswith(ASSET_SUFFIX)), None)
     return Release(tag.lstrip("vV"), asset, data.get("body") or "")
+
+
+def release_for(version: str, timeout: float = 4.0) -> Release | None:
+    """Belirli bir sürümün GitHub kaydı (sürüm notları için); bulunamazsa ``None``."""
+    url = f"https://api.github.com/repos/{REPOSITORY}/releases/tags/v{version.lstrip('vV')}"
+    return latest_release(timeout, url)
 
 
 def check() -> Release | None:

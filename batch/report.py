@@ -11,6 +11,7 @@ import pandas as pd
 from batch.datasets import ROLE_TEXT, dataset_role
 from batch.evaluate import SampleResult
 from core.config import Config
+from core.i18n import language, tr
 
 ACCENT = "#3B5BDB"
 WARN = "#E8590C"
@@ -26,6 +27,10 @@ COLUMN_TEXT = {
     "mutation_score": "Mutation score %", "mutants": "Mutant",
     "own_cover_rate": "Kendi testi cover %", "duration": "Süre (sn)",
 }
+
+
+def _columns() -> dict[str, str]:
+    return {k: tr(v) for k, v in COLUMN_TEXT.items()}
 
 
 def to_frame(results: list[SampleResult]) -> pd.DataFrame:
@@ -79,7 +84,7 @@ def save_report(results: list[SampleResult], out_dir: str | Path | None = None) 
         "json": out / "ozet.json",
         "html": out / "rapor.html",
     }
-    df.rename(columns=COLUMN_TEXT).to_csv(paths["csv"], index=False, encoding="utf-8-sig")
+    df.rename(columns=_columns()).to_csv(paths["csv"], index=False, encoding="utf-8-sig")
     flat = {k: v for k, v in summary.items() if not isinstance(v, dict)}
     pd.DataFrame([flat]).to_csv(paths["summary_csv"], index=False, encoding="utf-8-sig")
     paths["json"].write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -142,16 +147,16 @@ def render_html(summary: dict, df: pd.DataFrame) -> str:
     s = summary
     evaluated = df[df["rl_tests"] > 0]
     status = s.get("status_counts", {})
-    status_names = {"ok": ("Başarılı", ACCENT), "error": ("Hata", WARN),
-                    "compile_error": ("Derlenemedi", "#C92A2A"),
-                    "no_function": ("Fonksiyon yok", GREY)}
+    status_names = {"ok": (tr("Başarılı"), ACCENT), "error": (tr("Hata"), WARN),
+                    "compile_error": (tr("Derlenemedi"), "#C92A2A"),
+                    "no_function": (tr("Fonksiyon yok"), GREY)}
     donut = _donut([(status_names.get(k, (k, GREY))[0], v, status_names.get(k, (k, GREY))[1])
-                    for k, v in status.items()], f'{s["ok"]}/{s["samples"]}', "örnek başarılı")
+                    for k, v in status.items()], f'{s["ok"]}/{s["samples"]}', tr("örnek başarılı"))
 
     rl, rnd = s["rl_tests_avg"], s["random_tests_avg"]
     top = max(rl, rnd, 1)
-    compare = (f'<div class="hrow"><span>RL ajanı</span>{_bar(100 * rl / top, ACCENT, 14)}<b>{rl}</b></div>'
-               f'<div class="hrow"><span>Rastgele</span>{_bar(100 * rnd / top, WARN, 14)}<b>{rnd}</b></div>')
+    compare = (f'<div class="hrow"><span>{tr("RL ajanı")}</span>{_bar(100 * rl / top, ACCENT, 14)}<b>{rl}</b></div>'
+               f'<div class="hrow"><span>{tr("Rastgele")}</span>{_bar(100 * rnd / top, WARN, 14)}<b>{rnd}</b></div>')
 
     worst = evaluated.sort_values(["cover_rate", "mutation_score"]).head(10)
     worst_rows = "".join(
@@ -163,13 +168,13 @@ def render_html(summary: dict, df: pd.DataFrame) -> str:
 
     cols = ["sample_id", "status", "functions", "cc_max", "rl_tests", "random_tests", "cover_rate",
             "branch_rate", "mutation_score", "own_cover_rate", "test_time_ms", "duration", "error"]
-    table = df[cols].rename(columns=COLUMN_TEXT).to_html(index=False, classes="full",
+    table = df[cols].rename(columns=_columns()).to_html(index=False, classes="full",
                                                           na_rep="-", border=0, escape=True)
     own = f'%{s["own_cover_rate"]}' if s.get("own_cover_rate") is not None else "-"
 
     return f"""<!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CoverQ raporu · {html.escape(s["dataset"])}</title>
+<html lang="{language()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{tr("CoverQ raporu")} · {html.escape(s["dataset"])}</title>
 <style>
 :root{{--bg:#F6F7FB;--card:#fff;--text:#1B1F2A;--muted:#5B6272;--line:#E3E6EE;--track:#E8EBF3}}
 body{{margin:0;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",system-ui,sans-serif}}
@@ -191,25 +196,25 @@ td{{padding:8px 6px;border-top:1px solid var(--line)}} .mono{{font-family:ui-mon
 .cell{{display:flex;align-items:center;gap:8px}} .cell span{{width:40px;text-align:right}}
 .scroll{{overflow-x:auto}}
 </style></head><body><main>
-<div><h1>{html.escape(s["dataset"])}<span class="badge">{html.escape(s["role"])}</span></h1>
-<p class="muted">CoverQ toplu değerlendirme raporu · {s["samples"]} örnek · {s["duration"]} sn işlem süresi ·
+<div><h1>{html.escape(s["dataset"])}<span class="badge">{html.escape(tr(s["role"]))}</span></h1>
+<p class="muted">{tr("CoverQ toplu değerlendirme raporu · {n} örnek · {d} sn işlem süresi", n=s["samples"], d=s["duration"])} ·
 {datetime.now().strftime("%d.%m.%Y %H:%M")}</p></div>
 <div class="grid">
-{_card("Ortalama cover rate", f'%{s["cover_rate"]:.1f}', f'{s["full_coverage"]} örnek %100', s["cover_rate"])}
-{_card("Dal kapsamı", f'%{s["branch_rate"]:.1f}', "ortalama", s["branch_rate"])}
-{_card("Mutation score", f'%{s["mutation_score"]:.1f}', "ortalama", s["mutation_score"], WARN)}
-{_card("Compilation rate", f'%{s["compilation_rate"]:.0f}', f'testler %{s["test_compilation_rate"]:.0f}', s["compilation_rate"])}
-{_card("Geçen test oranı", f'%{s["test_pass_rate"]:.0f}', f'ort. {s["test_time_ms_avg"]} ms', s["test_pass_rate"])}
+{_card(tr("Ortalama cover rate"), f'%{s["cover_rate"]:.1f}', tr("{n} örnek %100", n=s["full_coverage"]), s["cover_rate"])}
+{_card(tr("Dal kapsamı"), f'%{s["branch_rate"]:.1f}', tr("ortalama"), s["branch_rate"])}
+{_card("Mutation score", f'%{s["mutation_score"]:.1f}', tr("ortalama"), s["mutation_score"], WARN)}
+{_card("Compilation rate", f'%{s["compilation_rate"]:.0f}', tr("testler %{n}", n=f'{s["test_compilation_rate"]:.0f}'), s["compilation_rate"])}
+{_card(tr("Geçen test oranı"), f'%{s["test_pass_rate"]:.0f}', tr("ort. {n} ms", n=s["test_time_ms_avg"]), s["test_pass_rate"])}
 </div>
 <div class="grid3">
-<section><h2>Örnek durumu</h2>{donut}</section>
-<section><h2>Cover rate dağılımı</h2>{_histogram(evaluated["cover_rate"])}</section>
-<section><h2>Fonksiyon başına test sayısı (aynı kapsam)</h2>{compare}
-<p class="muted">Kendi testleriyle cover rate: {own}</p></section>
+<section><h2>{tr("Örnek durumu")}</h2>{donut}</section>
+<section><h2>{tr("Cover rate dağılımı")}</h2>{_histogram(evaluated["cover_rate"])}</section>
+<section><h2>{tr("Fonksiyon başına test sayısı (aynı kapsam)")}</h2>{compare}
+<p class="muted">{tr("Kendi testleriyle cover rate: {v}", v=own)}</p></section>
 </div>
-<section><h2>En düşük kapsamlı örnekler</h2><div class="scroll"><table>
-<thead><tr><th>Örnek</th><th>Maks. CC</th><th>RL test</th><th style="width:28%">Cover rate</th><th style="width:28%">Mutation score</th></tr></thead>
+<section><h2>{tr("En düşük kapsamlı örnekler")}</h2><div class="scroll"><table>
+<thead><tr><th>{tr("Örnek")}</th><th>{tr("Maks. CC")}</th><th>RL test</th><th style="width:28%">Cover rate</th><th style="width:28%">Mutation score</th></tr></thead>
 <tbody>{worst_rows}</tbody></table></div></section>
-<section><h2>Tüm örnekler</h2><div class="scroll">{table}</div></section>
+<section><h2>{tr("Tüm örnekler")}</h2><div class="scroll">{table}</div></section>
 </main></body></html>
 """

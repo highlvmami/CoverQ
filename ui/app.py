@@ -33,12 +33,27 @@ from batch.datasets import list_datasets, load_dataset, load_folder_dataset, loa
 from batch.evaluate import evaluate_dataset  # noqa: E402
 from batch.overview import SCORE_TEXT, SCORE_WEIGHTS, FullAnalysis, analyze_sample  # noqa: E402
 from batch.report import COLUMN_TEXT, render_html, save_report, summarize, to_frame  # noqa: E402
-from ui.theme import ACCENT, GREY, WARN, apply_theme, bar_html, header, kpi, steps  # noqa: E402
+from core import settings  # noqa: E402
+from core.config import Config  # noqa: E402
+from core.i18n import tr as T  # noqa: E402
+from ui.theme import (ACCENT, GREY, WARN, apply_theme, bar_html, header, kpi,  # noqa: E402
+                      palette, steps, sync_streamlit_theme)
+from ui.settings_panel import settings_button  # noqa: E402
 
 PIE_COLORS = [ACCENT, WARN, GREY, "#0E7C86"]
 
 st.set_page_config(page_title="CoverQ", page_icon="🔍", layout="wide")
-apply_theme()
+PREFS = settings.load()
+Config().apply_settings(PREFS)
+if sync_streamlit_theme(PREFS["appearance"]["dark"], PREFS["appearance"]["font_size"]):
+    st.rerun()  # yeni tema tarayıcıya bir sonraki çalıştırmada gider
+apply_theme(PREFS["appearance"]["dark"])
+
+
+def _clamp(value: int, lo: int, hi: int, step: int = 1) -> int:
+    """Ayarlardaki değeri bir kaydırıcının aralığına ve adımına oturtur."""
+    value = min(hi, max(lo, int(value)))
+    return lo + round((value - lo) / step) * step
 
 
 @st.cache_data(show_spinner=False)
@@ -48,49 +63,51 @@ def _humaneval() -> list[CodeSample]:
 
 def _select_source() -> CodeSample | None:
     """Kenar çubuğunda kod kaynağını seçtirir."""
-    st.sidebar.markdown("### Kaynak kod")
-    mode = st.sidebar.radio("Kaynak", ["HumanEval", "Dosya yükle", "Kodu yapıştır"],
+    st.sidebar.markdown("### " + T("Kaynak kod"))
+    mode = st.sidebar.radio(T("Kaynak"), ["HumanEval", "upload", "paste"],
+                            format_func=lambda m: {"upload": T("Dosya yükle"),
+                                                   "paste": T("Kodu yapıştır")}.get(m, m),
                             label_visibility="collapsed")
     if mode == "HumanEval":
         samples = _humaneval()
         ids = [s.task_id for s in samples]
-        task_id = st.sidebar.selectbox("Problem", ids, index=0)
+        task_id = st.sidebar.selectbox(T("Problem"), ids, index=0)
         return samples[ids.index(task_id)]
-    if mode == "Dosya yükle":
-        uploaded = st.sidebar.file_uploader("Python dosyası", type=["py"])
+    if mode == "upload":
+        uploaded = st.sidebar.file_uploader(T("Python dosyası"), type=["py"])
         if uploaded is None:
             return None
         return CodeSample(task_id=uploaded.name,
                           source=uploaded.getvalue().decode("utf-8", errors="replace"))
-    code = st.sidebar.text_area("Python kodu", height=260,
+    code = st.sidebar.text_area(T("Python kodu"), height=260,
                                 placeholder="def topla(a, b):\n    return a + b")
-    return CodeSample(task_id="yapıştırılan kod", source=code) if code.strip() else None
+    return CodeSample(task_id=T("yapıştırılan kod"), source=code) if code.strip() else None
 
 
 def _graph_tab(sample: CodeSample) -> None:
     cfgs = build_cfgs(sample.source)
     if not cfgs:
-        st.info("Kodda fonksiyon bulunamadı. Kontrol akış grafiği fonksiyon başına çizilir.")
+        st.info(T("Kodda fonksiyon bulunamadı. Kontrol akış grafiği fonksiyon başına çizilir."))
     else:
         names = list(cfgs)
         default = names.index(sample.entry_point) if sample.entry_point in names else 0
         left, right = st.columns([1, 2])
         with left:
-            name = st.selectbox("Fonksiyon", names, index=default)
+            name = st.selectbox(T("Fonksiyon"), names, index=default)
             cfg = cfgs[name]
             c1, c2, c3 = st.columns(3)
-            kpi(c1, "Düğüm", cfg.number_of_nodes())
-            kpi(c2, "Kenar", cfg.number_of_edges())
+            kpi(c1, T("Düğüm"), cfg.number_of_nodes())
+            kpi(c2, T("Kenar"), cfg.number_of_edges())
             kpi(c3, "CC (E−N+2)", cyclomatic_complexity(cfg))
             st.code(sample.source, language="python", line_numbers=True)
         with right:
             fig = draw_cfg(cfg, title=f"{sample.task_id} · {name}")
             st.pyplot(fig, width="stretch")
             plt.close(fig)
-            st.caption("Turuncu: döngü · Sarı: koşul · Yeşil: return · "
-                       "Kesikli kenar: döngü başına geri dönüş")
+            st.caption(T("Turuncu: döngü · Sarı: koşul · Yeşil: return · "
+                         "Kesikli kenar: döngü başına geri dönüş"))
 
-    with st.expander("Soyut sözdizimi ağacı (AST)"):
+    with st.expander(T("Soyut sözdizimi ağacı (AST)")):
         fig = draw_ast(build_ast_graph(sample.source), title=f"AST · {sample.task_id}")
         st.pyplot(fig, width="stretch")
         plt.close(fig)
@@ -103,34 +120,35 @@ def _metrics_tab(sample: CodeSample) -> None:
     kpi(cols[0], "LOC", m.loc)
     kpi(cols[1], "SLOC", m.sloc)
     kpi(cols[2], "LLOC", m.lloc)
-    kpi(cols[3], "Ort. CC", m.cc_avg, pct=min(100, 10 * m.cc_avg),
+    kpi(cols[3], T("Ort. CC"), m.cc_avg, pct=min(100, 10 * m.cc_avg),
         color=WARN if m.cc_avg > 10 else ACCENT)
-    kpi(cols[4], "Maks. CC", m.cc_max, pct=min(100, 10 * m.cc_max),
+    kpi(cols[4], T("Maks. CC"), m.cc_max, pct=min(100, 10 * m.cc_max),
         color=WARN if m.cc_max > 10 else ACCENT)
     kpi(cols[5], "Maintainability", f"{m.mi} ({m.mi_rank})", pct=m.mi,
         color=ACCENT if m.mi >= 20 else WARN)
 
-    st.subheader("Tüm metrikler")
+    st.subheader(T("Tüm metrikler"))
     summary = m.summary()
+    value_col = T("Değer")
     table = pd.DataFrame(
-        [(key, summary[key], METRIC_DESCRIPTIONS.get(key, "")) for key in summary],
-        columns=["Metrik", "Değer", "Açıklama"],
+        [(key, summary[key], T(METRIC_DESCRIPTIONS.get(key, ""))) for key in summary],
+        columns=[T("Metrik"), value_col, T("Açıklama")],
     )
-    table["Değer"] = table["Değer"].astype(str)
+    table[value_col] = table[value_col].astype(str)
     st.dataframe(table, hide_index=True, width="stretch", height=35 * (len(table) + 1) + 3)
-    st.caption(f"{len(summary)} metrik hesaplandı.")
+    st.caption(T("{n} metrik hesaplandı.", n=len(summary)))
 
     if m.per_function:
-        st.subheader("Fonksiyon bazında")
+        st.subheader(T("Fonksiyon bazında"))
         funcs = pd.DataFrame([vars(f) for f in m.per_function]).rename(columns={
-            "name": "Fonksiyon", "lineno": "Başlangıç", "endline": "Bitiş",
-            "classname": "Sınıf", "cc": "CC", "cc_rank": "CC sınıfı",
-            "params": "Parametre", "max_nesting": "Derinlik", "lloc": "LLOC",
-            "h_volume": "Halstead hacim", "h_bugs": "Tahmini hata",
+            "name": T("Fonksiyon"), "lineno": T("Başlangıç"), "endline": T("Bitiş"),
+            "classname": T("Sınıf"), "cc": "CC", "cc_rank": T("CC sınıfı"),
+            "params": T("Parametre"), "max_nesting": T("Derinlik"), "lloc": "LLOC",
+            "h_volume": T("Halstead hacim"), "h_bugs": T("Tahmini hata"),
         })
         st.dataframe(funcs, hide_index=True, width="stretch")
         csv = pd.DataFrame([summary]).to_csv(index=False).encode("utf-8")
-        st.download_button("Metrikleri CSV olarak indir", csv,
+        st.download_button(T("Metrikleri CSV olarak indir"), csv,
                            file_name="coverq_metrikler.csv", mime="text/csv")
 
 
@@ -169,34 +187,37 @@ def _rl_tests_for(sample: CodeSample) -> str | None:
 
 def _collect_tests(sample: CodeSample, module: str, key: str = "cov") -> dict[str, str]:
     """Test kaynağını seçtirir: RL testleri, HumanEval testi, dosya yükleme ya da yapıştırma."""
-    options = ["Dosya yükle", "Kodu yapıştır"]
+    labels = {"rl": T("RL'in ürettiği testler"), "humaneval": T("HumanEval testi"),
+              "upload": T("Dosya yükle"), "paste": T("Kodu yapıştır")}
+    options = ["upload", "paste"]
     if sample.test_code:
-        options.insert(0, "HumanEval testi")
+        options.insert(0, "humaneval")
     rl_code = _rl_tests_for(sample)
     if rl_code:
-        options.insert(0, "RL'in ürettiği testler")
+        options.insert(0, "rl")
     # Seçenekler değişince (ör. RL testleri oluşunca) varsayılan ilk seçeneğe dönsün
-    choice = st.radio("Test kaynağı", options, horizontal=True,
+    choice = st.radio(T("Test kaynağı"), options, horizontal=True, format_func=labels.get,
                       key=f"{key}_src_{len(options)}")
-    if choice == "RL'in ürettiği testler":
-        with st.expander("RL'in ürettiği pytest dosyası"):
+    if choice == "rl":
+        with st.expander(T("RL'in ürettiği pytest dosyası")):
             st.code(rl_code, language="python")
         return {f"test_{module}": rl_code}
-    if choice == "HumanEval testi":
+    if choice == "humaneval":
         code = humaneval_pytest(sample, module.removesuffix(".py"))
-        with st.expander("Oluşturulan pytest dosyası"):
+        with st.expander(T("Oluşturulan pytest dosyası")):
             st.code(code, language="python")
         return {f"test_{module}": code}
-    if choice == "Dosya yükle":
-        uploaded = st.file_uploader("pytest test dosyaları (test_*.py)", type=["py"],
+    if choice == "upload":
+        uploaded = st.file_uploader(T("pytest test dosyaları (test_*.py)"), type=["py"],
                                     accept_multiple_files=True, key=f"{key}_upload")
         tests = {}
         for f in uploaded or []:
             name = f.name if f.name.startswith("test_") else f"test_{f.name}"
             tests[name] = f.getvalue().decode("utf-8", errors="replace")
         return tests
-    st.caption(f"Kaynak kod `{module.removesuffix('.py')}` modülü olarak içe aktarılabilir.")
-    code = st.text_area("Test kodu", height=220, key=f"{key}_code",
+    st.caption(T("Kaynak kod `{module}` modülü olarak içe aktarılabilir.",
+                 module=module.removesuffix('.py')))
+    code = st.text_area(T("Test kodu"), height=220, key=f"{key}_code",
                         placeholder=f"from {module.removesuffix('.py')} import *\n\n"
                                     "def test_ornek():\n    assert ...")
     return {f"test_{module}": code} if code.strip() else {}
@@ -205,18 +226,18 @@ def _collect_tests(sample: CodeSample, module: str, key: str = "cov") -> dict[st
 def _coverage_tab(sample: CodeSample) -> None:
     module = _module_name(sample)
     tests = _collect_tests(sample, module)
-    if not st.button("Testleri çalıştır", type="primary", disabled=not tests):
+    if not st.button(T("Testleri çalıştır"), type="primary", disabled=not tests):
         result: RunResult | None = st.session_state.get("run_result")
         if result is None or st.session_state.get("run_key") != (sample.task_id, sample.source):
-            st.info("Test kaynağını seçip **Testleri çalıştır** düğmesine basın.")
+            st.info(T("Test kaynağını seçip **Testleri çalıştır** düğmesine basın."))
             return
     else:
-        with st.spinner("pytest + coverage çalışıyor..."):
+        with st.spinner(T("pytest + coverage çalışıyor...")):
             result = run_tests({module: sample.source}, tests)
         st.session_state["run_result"] = result
         st.session_state["run_key"] = (sample.task_id, sample.source)
 
-    text = STATUS_TEXT[result.status]
+    text = T(STATUS_TEXT[result.status])
     if result.status is RunStatus.OK:
         st.success(text)
     elif result.ran:
@@ -224,37 +245,39 @@ def _coverage_tab(sample: CodeSample) -> None:
     else:
         st.error(f"{text}: {result.message}")
         if result.output:
-            with st.expander("pytest çıktısı"):
+            with st.expander(T("pytest çıktısı")):
                 st.code(result.output)
         return
 
     cols = st.columns(5)
     kpi(cols[0], "Cover rate", f"%{result.cover_rate:.1f}", pct=result.cover_rate)
-    kpi(cols[1], "Dal kapsamı", f"%{100 * result.branch_rate:.1f}", pct=100 * result.branch_rate)
-    kpi(cols[2], "Test sayısı", result.tests_total)
+    kpi(cols[1], T("Dal kapsamı"), f"%{100 * result.branch_rate:.1f}",
+        pct=100 * result.branch_rate)
+    kpi(cols[2], T("Test sayısı"), result.tests_total)
     total = result.passed + result.failed + result.errors
-    kpi(cols[3], "Geçen / Kalan", f"{result.passed} / {result.failed + result.errors}",
+    kpi(cols[3], T("Geçen / Kalan"), f"{result.passed} / {result.failed + result.errors}",
         pct=100 * result.passed / total if total else 0)
-    kpi(cols[4], "Süre", f"{result.duration:.2f} sn")
+    kpi(cols[4], T("Süre"), T("{s} sn", s=f"{result.duration:.2f}"))
 
     fc = result.files.get(module)
     left, right = st.columns([3, 2])
     with left:
-        st.subheader("Satır kapsamı")
+        st.subheader(T("Satır kapsamı"))
         if fc:
-            st.caption(f"{len(fc.covered_lines)} / {fc.statements} satır çalıştı · "
-                       f"kapsanmayan satırlar: {', '.join(map(str, fc.missing_lines)) or 'yok'}")
+            st.caption(T("{done} / {total} satır çalıştı · kapsanmayan satırlar: {missing}",
+                         done=len(fc.covered_lines), total=fc.statements,
+                         missing=", ".join(map(str, fc.missing_lines)) or T("yok")))
             st.html(_highlighted_code(sample.source, set(fc.covered_lines),
                                       set(fc.missing_lines)))
     with right:
-        st.subheader("Testler")
+        st.subheader(T("Testler"))
         if result.test_cases:
             st.dataframe(pd.DataFrame([{
-                "Test": c.name.split("::")[-1], "Sonuç": c.outcome,
-                "Süre (sn)": round(c.duration, 4), "Mesaj": c.message,
+                "Test": c.name.split("::")[-1], T("Sonuç"): c.outcome,
+                T("Süre (sn)"): round(c.duration, 4), T("Mesaj"): c.message,
             } for c in result.test_cases]), hide_index=True, width="stretch")
-        with st.expander("pytest çıktısı"):
-            st.code(result.output or "(boş)")
+        with st.expander(T("pytest çıktısı")):
+            st.code(result.output or T("(boş)"))
 
 
 def _top_level_functions(source: str) -> list[str]:
@@ -268,7 +291,8 @@ def _kind_pie(counts: dict[str, int]):
     fig, ax = plt.subplots(figsize=(3.6, 3.6))
     ax.pie(values, labels=[f"{k} ({v})" for k, v in zip(labels, values)],
            colors=PIE_COLORS[: len(values)], startangle=90, counterclock=False,
-           wedgeprops=dict(width=0.42, edgecolor="white"), textprops=dict(fontsize=9))
+           wedgeprops=dict(width=0.42, edgecolor=palette()["card"]),
+           textprops=dict(fontsize=9, color=palette()["ink"]))
     ax.set_aspect("equal")
     fig.tight_layout()
     return fig
@@ -277,96 +301,101 @@ def _kind_pie(counts: dict[str, int]):
 def _rl_tab(sample: CodeSample) -> None:
     funcs = _top_level_functions(sample.source)
     if not funcs:
-        st.info("RL test üretimi için modül düzeyinde bir fonksiyon gerekiyor.")
+        st.info(T("RL test üretimi için modül düzeyinde bir fonksiyon gerekiyor."))
         return
     default = funcs.index(sample.entry_point) if sample.entry_point in funcs else len(funcs) - 1
     c1, c2 = st.columns([2, 1])
-    func = c1.selectbox("Hedef fonksiyon", funcs, index=default, key="rl_func")
-    episodes = c2.slider("Episode", 20, 500, 200, step=20)
-    aware = st.toggle("Ödüle mutant öldürmeyi de ekle (mutation score'u artırır)", value=True,
-                      key="rl_aware")
+    func = c1.selectbox(T("Hedef fonksiyon"), funcs, index=default, key="rl_func")
+    episodes = c2.slider("Episode", 20, 500,
+                         _clamp(PREFS["analysis"]["episodes"], 20, 500, 10), step=10)
+    aware = st.toggle(T("Ödüle mutant öldürmeyi de ekle (mutation score'u artırır)"),
+                      value=PREFS["analysis"]["mutation"], key="rl_aware")
     module = _module_name(sample)
     key = (sample.task_id, sample.source, func, episodes, aware)
 
-    if st.button("RL ile test üret", type="primary"):
-        bar = st.progress(0.0, text="Aday girdiler çalıştırılıyor...")
+    if st.button(T("RL ile test üret"), type="primary"):
+        bar = st.progress(0.0, text=T("Aday girdiler çalıştırılıyor..."))
 
         def on_episode(stats) -> None:
             if stats.episode % 10 == 0 or stats.episode == episodes:
                 bar.progress(stats.episode / episodes,
-                             text=f"Eğitim: episode {stats.episode}/{episodes} · "
-                                  f"{stats.tests} test · ε={stats.epsilon:.2f}")
+                             text=T("Eğitim: episode {i}/{n} · {tests} test · ε={eps}",
+                                    i=stats.episode, n=episodes, tests=stats.tests,
+                                    eps=f"{stats.epsilon:.2f}"))
         try:
             run = generate_tests(sample.source, func, episodes=episodes,
                                  module=module.removesuffix(".py"), callback=on_episode,
                                  mutation_aware=aware)
         except (ExecutionError, ValueError) as exc:
             bar.empty()
-            st.error(f"RL çalıştırılamadı: {exc}")
+            st.error(T("RL çalıştırılamadı: {err}", err=exc))
             return
         bar.empty()
         st.session_state["rl_run"], st.session_state["rl_key"] = run, key
 
     run: RLRun | None = st.session_state.get("rl_run")
     if run is None or st.session_state.get("rl_key") != key:
-        st.info("Q-learning ajanı aday girdi havuzundan en az testle en yüksek kapsamı "
-                "sağlayan girdileri seçmeyi öğrenir. Başlatmak için **RL ile test üret**.")
+        st.info(T("Q-learning ajanı aday girdi havuzundan en az testle en yüksek kapsamı "
+                  "sağlayan girdileri seçmeyi öğrenir. Başlatmak için **RL ile test üret**."))
         return
 
     b = run.baseline
     cols = st.columns(5)
-    kpi(cols[0], "Seçilen test", run.tests)
-    kpi(cols[1], "Satır kapsamı", f"%{100 * run.coverage:.0f}", pct=100 * run.coverage,
-        help=f"Aday havuzuyla ulaşılabilen en yüksek: %{100 * run.max_coverage:.0f}")
-    kpi(cols[2], "Rastgele, aynı test sayısı", f"%{100 * b['coverage_at_k']:.0f}",
+    kpi(cols[0], T("Seçilen test"), run.tests)
+    kpi(cols[1], T("Satır kapsamı"), f"%{100 * run.coverage:.0f}", pct=100 * run.coverage,
+        help=T("Aday havuzuyla ulaşılabilen en yüksek: %{v}", v=f"{100 * run.max_coverage:.0f}"))
+    kpi(cols[2], T("Rastgele, aynı test sayısı"), f"%{100 * b['coverage_at_k']:.0f}",
         pct=100 * b["coverage_at_k"], color=WARN)
-    kpi(cols[3], "Rastgele, en yüksek kapsam için", f"{b['tests_to_max']:.1f} test")
+    kpi(cols[3], T("Rastgele, en yüksek kapsam için"),
+        T("{n} test", n=f"{b['tests_to_max']:.1f}"))
     if run.verification:
-        kpi(cols[4], "Doğrulanan cover rate", f"%{run.verification.cover_rate:.0f}",
+        kpi(cols[4], T("Doğrulanan cover rate"), f"%{run.verification.cover_rate:.0f}",
             pct=run.verification.cover_rate,
-            help="Üretilen pytest dosyası coverage.py ile çalıştırıldı.")
+            help=T("Üretilen pytest dosyası coverage.py ile çalıştırıldı."))
 
     left, right = st.columns([2, 1])
     with left:
-        st.subheader("Eğitim")
+        st.subheader(T("Eğitim"))
         hist = pd.DataFrame([vars(h) for h in run.history]).set_index("episode")
-        st.caption("Episode başına seçilen test sayısı (azalması öğrenmeyi gösterir)")
-        st.line_chart(hist[["tests"]].rename(columns={"tests": "Test sayısı"}), height=180)
-        st.caption("Episode başına toplam ödül")
-        st.line_chart(hist[["reward"]].rename(columns={"reward": "Ödül"}), height=180,
+        st.caption(T("Episode başına seçilen test sayısı (azalması öğrenmeyi gösterir)"))
+        st.line_chart(hist[["tests"]].rename(columns={"tests": T("Test sayısı")}), height=180)
+        st.caption(T("Episode başına toplam ödül"))
+        st.line_chart(hist[["reward"]].rename(columns={"reward": T("Ödül")}), height=180,
                       color="#E8590C")
-        extra = (f" · ödüle mutant öldürme dahil: {run.mutants_killed} / {run.mutants_total} "
-                 "mutant öldürüldü" if run.mutation_aware else "")
-        st.caption(f"{len(run.results)} aday girdi · Q-tablosu {run.q_table[0]} durum × "
-                   f"{run.q_table[1]} aksiyon · {run.duration:.1f} sn{extra}")
+        extra = (T(" · ödüle mutant öldürme dahil: {k} / {n} mutant öldürüldü",
+                   k=run.mutants_killed, n=run.mutants_total) if run.mutation_aware else "")
+        st.caption(T("{c} aday girdi · Q-tablosu {s} durum × {a} aksiyon · {d} sn",
+                     c=len(run.results), s=run.q_table[0], a=run.q_table[1],
+                     d=f"{run.duration:.1f}") + extra)
     with right:
-        st.subheader("Seçilen girdi türleri")
+        st.subheader(T("Seçilen girdi türleri"))
         fig = _kind_pie(run.kind_counts)
         st.pyplot(fig, width="stretch")
         plt.close(fig)
 
-    st.subheader("Ajanın seçtiği testler")
+    st.subheader(T("Ajanın seçtiği testler"))
     st.dataframe(pd.DataFrame([{
-        "Çağrı": r.candidate.call(run.func_name),
-        "Sonuç": f"{r.raised} fırlatır" if r.raised else r.repr,
-        "Tür": r.candidate.kind,
-        "Kapsanan satır": len(r.lines & run.target_lines),
+        T("Çağrı"): r.candidate.call(run.func_name),
+        T("Sonuç"): T("{e} fırlatır", e=r.raised) if r.raised else r.repr,
+        T("Tür"): r.candidate.kind,
+        T("Kapsanan satır"): len(r.lines & run.target_lines),
     } for r in run.selected]), hide_index=True, width="stretch")
-    with st.expander("Üretilen pytest dosyası", expanded=True):
+    with st.expander(T("Üretilen pytest dosyası"), expanded=True):
         st.code(run.test_code, language="python")
-    st.download_button("pytest dosyasını indir", run.test_code,
+    st.download_button(T("pytest dosyasını indir"), run.test_code,
                        file_name=f"test_{run.func_name}.py", mime="text/x-python")
 
 
 def _donut(values: list[float], colors: list[str], center: str, sub: str):
     fig, ax = plt.subplots(figsize=(3.2, 3.2))
     data = [v for v in values if v > 0] or [1]
-    cols = [c for v, c in zip(values, colors) if v > 0] or ["#E8EBF3"]
+    p = palette()
+    cols = [c for v, c in zip(values, colors) if v > 0] or [p["empty"]]
     ax.pie(data, colors=cols, startangle=90, counterclock=False,
-           wedgeprops=dict(width=0.32, edgecolor="white", linewidth=2))
+           wedgeprops=dict(width=0.32, edgecolor=p["card"], linewidth=2))
     ax.text(0, 0.08, center, ha="center", va="center", fontsize=22, fontweight="bold",
-            color="#1B1F2A")
-    ax.text(0, -0.22, sub, ha="center", va="center", fontsize=9, color="#5B6272")
+            color=p["ink"])
+    ax.text(0, -0.22, sub, ha="center", va="center", fontsize=9, color=p["muted"])
     ax.set_aspect("equal")
     fig.tight_layout()
     return fig
@@ -377,16 +406,16 @@ def _mutation_tab(sample: CodeSample) -> None:
     tests = _collect_tests(sample, module, key="mut")
     test_code = "\n\n".join(tests.values())
     key = (sample.task_id, sample.source, test_code)
-    if st.button("Mutation testini çalıştır", type="primary", disabled=not tests):
-        with st.spinner("Mutantlar üretiliyor ve testler çalıştırılıyor..."):
+    if st.button(T("Mutation testini çalıştır"), type="primary", disabled=not tests):
+        with st.spinner(T("Mutantlar üretiliyor ve testler çalıştırılıyor...")):
             report = run_mutation(sample.source, test_code, module=module.removesuffix(".py"))
             run = run_tests({module: sample.source}, tests)
             comp = compile_check({module: sample.source, **tests})
         st.session_state["mut"] = (key, report, run, comp)
     saved = st.session_state.get("mut")
     if not saved or saved[0] != key:
-        st.info("Koda küçük hatalar (mutant) eklenir ve testlerin bunları yakalayıp "
-                "yakalamadığı ölçülür. Test kaynağını seçip **Mutation testini çalıştır**.")
+        st.info(T("Koda küçük hatalar (mutant) eklenir ve testlerin bunları yakalayıp "
+                  "yakalamadığı ölçülür. Test kaynağını seçip **Mutation testini çalıştır**."))
         return
     _, report, run, comp = saved
     if report.error:
@@ -396,52 +425,54 @@ def _mutation_tab(sample: CodeSample) -> None:
     timing = timing_summary(run)
     cols = st.columns(5)
     kpi(cols[0], "Mutation score", f"%{100 * report.score:.0f}", pct=100 * report.score)
-    kpi(cols[1], "Öldürülen", f"{report.killed + report.timeout} / {report.total}",
+    kpi(cols[1], T("Öldürülen"), f"{report.killed + report.timeout} / {report.total}",
         pct=100 * (report.killed + report.timeout) / max(1, report.total))
-    kpi(cols[2], "Hayatta kalan", report.survived,
+    kpi(cols[2], T("Hayatta kalan"), report.survived,
         pct=100 * report.survived / max(1, report.total), color=WARN)
     kpi(cols[3], "Compilation rate", f"%{100 * comp.rate:.0f}", pct=100 * comp.rate,
-        help="Kaynak ve test dosyalarından bytecode'a derlenebilenlerin oranı")
-    kpi(cols[4], "Test süresi", f"{timing.tests_total * 1000:.1f} ms",
-        help=f"Süreç başlatma dahil toplam: {timing.total:.2f} sn · "
-             f"en yavaş test: {timing.slowest or '-'}")
+        help=T("Kaynak ve test dosyalarından bytecode'a derlenebilenlerin oranı"))
+    kpi(cols[4], T("Test süresi"), f"{timing.tests_total * 1000:.1f} ms",
+        help=T("Süreç başlatma dahil toplam: {t} sn · en yavaş test: {s}",
+               t=f"{timing.total:.2f}", s=timing.slowest or "-"))
 
     left, right = st.columns([1, 2])
     with left:
         fig = _donut([report.killed, report.survived, report.timeout],
-                     ["#3B5BDB", "#E8590C", "#8C93A3"], f"%{100 * report.score:.0f}",
-                     f"{report.total} mutant")
+                     [ACCENT, WARN, GREY], f"%{100 * report.score:.0f}",
+                     T("{n} mutant", n=report.total))
         st.pyplot(fig, width="stretch")
         plt.close(fig)
-        st.caption(f"Mavi: öldürüldü ({report.killed}) · Turuncu: hayatta kaldı "
-                   f"({report.survived}) · Gri: zaman aşımı ({report.timeout}) · "
-                   f"{report.duration:.2f} sn")
+        st.caption(T("Mavi: öldürüldü ({k}) · Turuncu: hayatta kaldı ({s}) · "
+                     "Gri: zaman aşımı ({t}) · {d} sn", k=report.killed, s=report.survived,
+                     t=report.timeout, d=f"{report.duration:.2f}"))
     with right:
-        st.subheader("Operatörlere göre")
+        st.subheader(T("Operatörlere göre"))
         for op, (killed, total) in sorted(report.by_operator().items()):
             st.progress(killed / total,
-                        text=f"{OPERATOR_NAMES.get(op, op)} ({op}): {killed} / {total} öldürüldü")
+                        text=T("{name} ({op}): {k} / {n} öldürüldü",
+                               name=T(OPERATOR_NAMES.get(op, op)), op=op, k=killed, n=total))
         if comp.errors:
-            st.warning("Derlenemeyen dosyalar: " + ", ".join(
-                f"{e.file} (satır {e.line}: {e.message})" for e in comp.errors))
+            st.warning(T("Derlenemeyen dosyalar: ") + ", ".join(
+                T("{f} (satır {l}: {m})", f=e.file, l=e.line, m=e.message) for e in comp.errors))
 
-    st.subheader("Mutantlar")
-    only_survived = st.toggle("Yalnızca hayatta kalanları göster", value=report.survived > 0)
+    st.subheader(T("Mutantlar"))
+    only_survived = st.toggle(T("Yalnızca hayatta kalanları göster"),
+                              value=report.survived > 0)
     rows = [{
         "#": r.mutant.id,
-        "Satır": r.mutant.lineno,
-        "Operatör": r.mutant.operator,
-        "Değişiklik": r.mutant.description,
-        "Durum": MUTANT_TEXT[r.status],
-        "Yakalayan test": r.killed_by,
+        T("Satır"): r.mutant.lineno,
+        T("Operatör"): r.mutant.operator,
+        T("Değişiklik"): r.mutant.description,
+        T("Durum"): T(MUTANT_TEXT[r.status]),
+        T("Yakalayan test"): r.killed_by,
     } for r in report.results if not only_survived or r.status is MutantStatus.SURVIVED]
     if rows:
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
     else:
-        st.success("Tüm mutantlar öldürüldü.")
+        st.success(T("Tüm mutantlar öldürüldü."))
     if report.survived:
-        st.caption("Hayatta kalan mutantlar, testlerin fark etmediği değişikliklerdir. "
-                   "Bu satırlar için yeni test girdileri eklemek mutation score'u artırır.")
+        st.caption(T("Hayatta kalan mutantlar, testlerin fark etmediği değişikliklerdir. "
+                     "Bu satırlar için yeni test girdileri eklemek mutation score'u artırır."))
 
 
 def _upload_dataset(upload, limit: int) -> list[CodeSample]:
@@ -456,44 +487,52 @@ def _upload_dataset(upload, limit: int) -> list[CodeSample]:
 
 
 def _batch_tab() -> None:
-    st.subheader("Toplu değerlendirme")
-    st.caption("Seçilen veri setindeki her örnek için metrikler, RL ile test üretimi, "
-               "cover rate, dal kapsamı, compilation rate ve mutation score ölçülür.")
-    infos = list_datasets()
-    labels = {f"{d.name} ({d.role_text}){'' if d.available else ' - bulunamadı'}": d
-              for d in infos}
-    choice = st.selectbox("Veri seti", list(labels), key="batch_ds")
-    info = labels[choice]
+    st.subheader(T("Toplu değerlendirme"))
+    st.caption(T("Seçilen veri setindeki her örnek için metrikler, RL ile test üretimi, "
+                 "cover rate, dal kapsamı, compilation rate ve mutation score ölçülür."))
+    infos = {d.name: d for d in list_datasets()}
+
+    def label(name: str) -> str:
+        d = infos[name]
+        return f"{d.name} ({T(d.role_text)}){'' if d.available else ' - ' + T('bulunamadı')}"
+
+    choice = st.selectbox(T("Veri seti"), list(infos), format_func=label, key="batch_ds")
+    info = infos[choice]
     upload = None
     if not info.available:
-        st.warning(info.hint or "Veri seti bulunamadı.")
-        upload = st.file_uploader("Veri seti dosyası (.zip, .parquet, .jsonl, .json)",
+        st.warning(info.hint or T("Veri seti bulunamadı."))
+        upload = st.file_uploader(T("Veri seti dosyası (.zip, .parquet, .jsonl, .json)"),
                                   type=["zip", "parquet", "jsonl", "json"], key="batch_up")
     c1, c2, c3 = st.columns(3)
-    limit = c1.number_input("Örnek sayısı", min_value=1, max_value=5000, value=10, key="batch_n")
-    episodes = c2.slider("Bölüm (episode)", 20, 300, 100, step=10, key="batch_ep")
-    workers = c3.slider("Paralel iş", 1, 8, 4, key="batch_w")
-    with_mutation = st.toggle("Mutation score da ölçülsün", value=True, key="batch_mut")
+    limit = c1.number_input(T("Örnek sayısı"), min_value=1, max_value=5000, value=10,
+                            key="batch_n")
+    a = PREFS["analysis"]
+    episodes = c2.slider(T("Bölüm (episode)"), 20, 300, _clamp(a["episodes"], 20, 300, 10),
+                         step=10, key="batch_ep")
+    workers = c3.slider(T("Paralel iş"), 1, 16, _clamp(a["workers"], 1, 16), key="batch_w")
+    with_mutation = st.toggle(T("Mutation score da ölçülsün"), value=a["mutation"],
+                              key="batch_mut")
 
-    if st.button("Değerlendirmeyi başlat", type="primary", key="batch_run"):
+    if st.button(T("Değerlendirmeyi başlat"), type="primary", key="batch_run"):
         try:
             if upload is not None:
                 samples = _upload_dataset(upload, int(limit))
             elif info.available:
                 samples = load_dataset(info.name, limit=int(limit))
             else:
-                st.error("Önce veri seti dosyasını yükleyin.")
+                st.error(T("Önce veri seti dosyasını yükleyin."))
                 return
         except Exception as exc:  # noqa: BLE001 - kullanıcıya göster
-            st.error(f"Veri seti okunamadı: {exc}")
+            st.error(T("Veri seti okunamadı: {err}", err=exc))
             return
         if not samples:
-            st.error("Veri setinde değerlendirilecek örnek bulunamadı.")
+            st.error(T("Veri setinde değerlendirilecek örnek bulunamadı."))
             return
         bar = st.progress(0.0, text=f"0 / {len(samples)}")
 
         def progress(done: int, total: int, result) -> None:
-            bar.progress(done / total, text=f"{done} / {total}  ·  son: {result.sample_id}")
+            bar.progress(done / total, text=T("{done} / {total}  ·  son: {last}", done=done,
+                                              total=total, last=result.sample_id))
 
         results = evaluate_dataset(info.name, samples, workers=workers, episodes=episodes,
                                    with_mutation=with_mutation, callback=progress)
@@ -508,47 +547,49 @@ def _batch_tab() -> None:
     df = to_frame(results)
     k = st.columns(4)
     kpi(k[0], "Cover rate", f"%{summary['cover_rate']:.1f}", pct=summary["cover_rate"],
-        delta=f"{summary['full_coverage']} örnek %100")
-    kpi(k[1], "Dal kapsamı", f"%{summary['branch_rate']:.1f}", pct=summary["branch_rate"])
+        delta=T("{n} örnek %100", n=summary["full_coverage"]))
+    kpi(k[1], T("Dal kapsamı"), f"%{summary['branch_rate']:.1f}", pct=summary["branch_rate"])
     kpi(k[2], "Mutation score", f"%{summary['mutation_score']:.1f}",
         pct=summary["mutation_score"])
     kpi(k[3], "Compilation rate", f"%{summary['compilation_rate']:.1f}",
         pct=summary["compilation_rate"])
     k = st.columns(4)
-    kpi(k[0], "Örnek", summary["samples"], pct=100 * summary["ok"] / max(1, summary["samples"]),
-        delta=f"{summary['ok']} başarılı")
+    kpi(k[0], T("Örnek"), summary["samples"],
+        pct=100 * summary["ok"] / max(1, summary["samples"]),
+        delta=T("{n} başarılı", n=summary["ok"]))
     rl, rnd = summary["rl_tests_avg"], summary["random_tests_avg"]
-    kpi(k[1], "RL test (ort.)", rl, pct=100 * rl / rnd if rnd else None,
-        delta=f"rastgele {rnd}", delta_color="off")
-    kpi(k[2], "Test geçme oranı", f"%{summary['test_pass_rate']:.1f}",
+    kpi(k[1], T("RL test (ort.)"), rl, pct=100 * rl / rnd if rnd else None,
+        delta=T("rastgele {n}", n=rnd), delta_color="off")
+    kpi(k[2], T("Test geçme oranı"), f"%{summary['test_pass_rate']:.1f}",
         pct=summary["test_pass_rate"])
     own = summary.get("own_cover_rate")
-    kpi(k[3], "Kendi testi cover", "-" if own is None else f"%{own:.1f}", pct=own)
+    kpi(k[3], T("Kendi testi cover"), "-" if own is None else f"%{own:.1f}", pct=own)
 
     left, right, _ = st.columns([1, 1.3, 0.7])
     with left:
         counts = summary["status_counts"]
         st.pyplot(_donut(list(counts.values()), PIE_COLORS[:len(counts)],
-                         str(summary["samples"]), "örnek"))
+                         str(summary["samples"]), T("örnek")))
         st.caption("  ·  ".join(f"{k}: {v}" for k, v in counts.items()))
     with right:
         fig, ax = plt.subplots(figsize=(4.5, 3))
         ax.hist(df["cover_rate"], bins=10, range=(0, 100), color=PIE_COLORS[0])
         ax.set_xlabel("Cover rate %")
-        ax.set_ylabel("Örnek")
+        ax.set_ylabel(T("Örnek"))
         ax.spines[["top", "right"]].set_visible(False)
         st.pyplot(fig)
         plt.close(fig)
 
-    st.dataframe(df.rename(columns=COLUMN_TEXT), width="stretch", hide_index=True)
+    columns = {k: T(v) for k, v in COLUMN_TEXT.items()}
+    st.dataframe(df.rename(columns=columns), width="stretch", hide_index=True)
     d1, d2, d3 = st.columns(3)
-    d1.download_button("Örnekler (CSV)", df.rename(columns=COLUMN_TEXT)
+    d1.download_button(T("Örnekler (CSV)"), df.rename(columns=columns)
                        .to_csv(index=False).encode("utf-8-sig"), "ornekler.csv", "text/csv")
-    d2.download_button("Rapor (HTML)", render_html(summary, df).encode("utf-8"),
+    d2.download_button(T("Rapor (HTML)"), render_html(summary, df).encode("utf-8"),
                        "rapor.html", "text/html")
     paths = st.session_state.get("batch_paths")
     if paths:
-        d3.caption(f"Kaydedildi: {Path(paths['html']).parent}")
+        d3.caption(T("Kaydedildi: {path}", path=Path(paths['html']).parent))
 
 
 STEP_ICON = {"tamam": "✅", "atlandı": "➖", "hata": "❌", "bekliyor": "⏳"}
@@ -556,13 +597,14 @@ STEP_ICON = {"tamam": "✅", "atlandı": "➖", "hata": "❌", "bekliyor": "⏳"
 
 def _run_full(sample: CodeSample) -> None:
     """Kenar çubuğundaki düğme: tüm analizleri sırayla çalıştırır."""
-    bar = st.progress(0.0, text="Analiz başlıyor...")
+    bar = st.progress(0.0, text=T("Analiz başlıyor..."))
 
     def progress(i: int, n: int, text: str) -> None:
-        bar.progress(i / n, text=f"{i + 1}/{n} · {text}")
+        bar.progress(i / n, text=f"{i + 1}/{n} · {T(text)}")
 
-    analysis = analyze_sample(sample, episodes=st.session_state.get("full_ep", 100),
-                              with_mutation=st.session_state.get("full_mut", True),
+    a = PREFS["analysis"]
+    analysis = analyze_sample(sample, episodes=st.session_state.get("full_ep", a["episodes"]),
+                              with_mutation=st.session_state.get("full_mut", a["mutation"]),
                               callback=progress)
     bar.empty()
     st.session_state["full"] = ((sample.task_id, sample.source), analysis)
@@ -577,78 +619,88 @@ def _full_for(sample: CodeSample) -> FullAnalysis | None:
 
 def _score_donut(score: float):
     color = ACCENT if score >= 60 else WARN
-    return _donut([score, 100 - score], [color, "#E8EBF3"], f"{score:.0f}", "CoverQ skoru / 100")
+    return _donut([score, 100 - score], [color, palette()["empty"]], f"{score:.0f}",
+                  T("CoverQ skoru / 100"))
 
 
 def _overview_tab(sample: CodeSample) -> None:
     a = _full_for(sample)
     if a is None:
-        st.info("Kenar çubuğundaki **Tüm analizleri çalıştır** düğmesi bu koda menüdeki bütün "
-                "ölçümleri sırayla uygular: derleme, kod metrikleri, her fonksiyon için RL ile "
-                "test üretimi, cover rate ve dal kapsamı, mutation score ve varsa kendi testi. "
-                "Sonuçlar burada adım adım ve toplam skor olarak gösterilir.")
+        st.info(T("Kenar çubuğundaki **Tüm analizleri çalıştır** düğmesi bu koda menüdeki "
+                  "bütün ölçümleri sırayla uygular: derleme, kod metrikleri, her fonksiyon için "
+                  "RL ile test üretimi, cover rate ve dal kapsamı, mutation score ve varsa "
+                  "kendi testi. Sonuçlar burada adım adım ve toplam skor olarak gösterilir."))
         return
+    # Skor, Ayarlar'daki güncel ağırlıklarla hesaplanır.
+    a.weights = dict(Config().score_weights)
 
     left, right = st.columns([1, 2])
     with left:
         st.pyplot(_score_donut(a.score))
         plt.close("all")
     with right:
-        st.subheader("Skor bileşenleri")
+        st.subheader(T("Skor bileşenleri"))
         parts = a.score_parts()
-        for key, weight in SCORE_WEIGHTS.items():
-            value = parts[key]
+        for key in SCORE_WEIGHTS:
+            weight, value = a.weights.get(key, 0.0), parts[key]
+            note = T("(ağırlık %{w}, katkı {c} puan)", w=f"{100 * weight:.0f}",
+                     c=f"{weight * value:.1f}")
             st.markdown(
-                f"**{SCORE_TEXT[key]}** · %{value:.1f} "
-                f"<span style='color:#5B6272'>(ağırlık %{100 * weight:.0f}, katkı "
-                f"{weight * value:.1f} puan)</span>{bar_html(value, ACCENT if value >= 60 else WARN)}",
+                f"**{T(SCORE_TEXT[key])}** · %{value:.1f} "
+                f"<span class='cq-muted'>{note}</span>"
+                f"{bar_html(value, ACCENT if value >= 60 else WARN)}",
                 unsafe_allow_html=True)
-        st.caption("CoverQ skoru = 0.40 · satır kapsamı + 0.20 · dal kapsamı + "
-                   "0.30 · mutation score + 0.10 · testlerin geçme oranı")
+        formula = " + ".join(f"{a.weights.get(k, 0.0):.2f} · {T(SCORE_TEXT[k]).lower()}"
+                             for k in SCORE_WEIGHTS)
+        st.caption(T("CoverQ skoru = {formula}", formula=formula) + "  ·  "
+                   + T("Ağırlıklar Ayarlar'dan değiştirilebilir."))
 
     cols = st.columns(5)
     kpi(cols[0], "Cover rate", f"%{a.cover_rate:.1f}", pct=a.cover_rate)
-    kpi(cols[1], "Dal kapsamı", f"%{a.branch_rate:.1f}", pct=a.branch_rate)
+    kpi(cols[1], T("Dal kapsamı"), f"%{a.branch_rate:.1f}", pct=a.branch_rate)
     kpi(cols[2], "Mutation score", f"%{a.mutation_score:.1f}", pct=a.mutation_score)
     comp = 100 * a.compilation.rate if a.compilation else 0.0
     kpi(cols[3], "Compilation rate", f"%{comp:.0f}", pct=comp)
-    kpi(cols[4], "RL / rastgele test", f"{a.tests} / {a.random_tests:g}",
+    kpi(cols[4], T("RL / rastgele test"), f"{a.tests} / {a.random_tests:g}",
         pct=100 * a.tests / a.random_tests if a.random_tests else None,
-        help="Aynı kapsama ulaşmak için RL ajanının ve rastgele seçimin gerektirdiği test sayısı")
+        help=T("Aynı kapsama ulaşmak için RL ajanının ve rastgele seçimin gerektirdiği "
+               "test sayısı"))
 
-    st.subheader("Adım adım sonuçlar")
-    steps_df = pd.DataFrame([{"Adım": s.name, "Durum": f"{STEP_ICON[s.status]} {s.status}",
-                              "Ayrıntı": s.detail, "Süre (sn)": s.duration} for s in a.steps])
+    st.subheader(T("Adım adım sonuçlar"))
+    steps_df = pd.DataFrame([{T("Adım"): T(s.name),
+                              T("Durum"): f"{STEP_ICON[s.status]} {T(s.status)}",
+                              T("Ayrıntı"): s.detail, T("Süre (sn)"): s.duration}
+                             for s in a.steps])
     st.dataframe(steps_df, hide_index=True, width="stretch")
 
     if a.functions:
-        st.subheader("Fonksiyon bazında")
+        st.subheader(T("Fonksiyon bazında"))
         funcs = pd.DataFrame([{
-            "Fonksiyon": f.name, "Aday girdi": f.candidates, "RL test": f.tests,
-            "Rastgele test": f.random_tests, "Hedef satır kapsamı %": f.coverage,
-            "Öldürdüğü mutant (modülde)": f"{f.mutants_killed} / {f.mutants_total}" if f.mutants_total
-            else "-", "Hata": f.error} for f in a.functions])
+            T("Fonksiyon"): f.name, T("Aday girdi"): f.candidates, T("RL test"): f.tests,
+            T("Rastgele test"): f.random_tests, T("Hedef satır kapsamı %"): f.coverage,
+            T("Öldürdüğü mutant (modülde)"): f"{f.mutants_killed} / {f.mutants_total}"
+            if f.mutants_total else "-", T("Hata"): f.error} for f in a.functions])
         st.dataframe(funcs, hide_index=True, width="stretch")
 
     if a.mutation and a.mutation.total and not a.mutation.error:
-        st.subheader("Mutation: operatörlere göre")
-        ops = pd.DataFrame([{"Operatör": OPERATOR_NAMES.get(op, op), "Toplam": total,
-                             "Öldürülen": killed, "Skor %": round(100 * killed / total, 1)}
+        st.subheader(T("Mutation: operatörlere göre"))
+        ops = pd.DataFrame([{T("Operatör"): T(OPERATOR_NAMES.get(op, op)), T("Toplam"): total,
+                             T("Öldürülen"): killed, T("Skor %"): round(100 * killed / total, 1)}
                             for op, (killed, total) in sorted(a.mutation.by_operator().items())])
         st.dataframe(ops, hide_index=True, width="stretch")
 
     summary = a.summary()
     d1, d2, d3 = st.columns(3)
-    d1.download_button("Özet (JSON)", json.dumps({**summary, "steps": [vars(s) for s in a.steps],
+    d1.download_button(T("Özet (JSON)"), json.dumps({**summary, "steps": [vars(s) for s in a.steps],
                                                   "functions": [vars(f) for f in a.functions]},
                                                  ensure_ascii=False, indent=2).encode("utf-8"),
                        "coverq_ozet.json", "application/json")
-    d2.download_button("Özet (CSV)", pd.DataFrame([summary]).to_csv(index=False)
+    d2.download_button(T("Özet (CSV)"), pd.DataFrame([summary]).to_csv(index=False)
                        .encode("utf-8-sig"), "coverq_ozet.csv", "text/csv")
     if a.test_code:
-        d3.download_button("Üretilen testler (.py)", a.test_code.encode("utf-8"),
+        d3.download_button(T("Üretilen testler (.py)"), a.test_code.encode("utf-8"),
                            f"test_{_module_name(sample).removesuffix('.py')}.py", "text/x-python")
-    st.caption(f"Toplam süre {a.duration:.1f} sn")
+    st.caption(T("Toplam süre {d} sn", d=f"{a.duration:.1f}"))
 
 
 def _steps(sample: CodeSample | None) -> list[tuple[str, bool]]:
@@ -660,11 +712,11 @@ def _steps(sample: CodeSample | None) -> list[tuple[str, bool]]:
         return bool(sample) and isinstance(value, tuple) and value[0] == sid
     return [
         ("Graph", sample is not None),
-        ("Metrikler", sample is not None),
+        (T("Metrikler"), sample is not None),
         ("Cover rate", full or (bool(sample) and ss.get("run_key", (None,))[0] == sid)),
-        ("RL test üretimi", full or ran("rl_key")),
+        (T("RL test üretimi"), full or ran("rl_key")),
         ("Mutation", full or (bool(sample) and bool(ss.get("mut")) and ss["mut"][0][0] == sid)),
-        ("Toplu rapor", bool(ss.get("batch_results"))),
+        (T("Toplu rapor"), bool(ss.get("batch_results"))),
     ]
 
 
@@ -673,32 +725,37 @@ def main() -> None:
     st.sidebar.write("")
     run_all = False
     if sample is not None:
-        run_all = st.sidebar.button("Tüm analizleri çalıştır", type="primary", width="stretch",
-                                    help="Menüdeki bütün ölçümleri bu koda sırayla uygular")
-        with st.sidebar.expander("Ayarlar"):
-            st.slider("RL episode", 20, 300, 100, step=10, key="full_ep")
-            st.toggle("Mutation testi", value=True, key="full_mut")
+        run_all = st.sidebar.button(T("Tüm analizleri çalıştır"), type="primary",
+                                    width="stretch",
+                                    help=T("Menüdeki bütün ölçümleri bu koda sırayla uygular"))
+        a = PREFS["analysis"]
+        with st.sidebar.expander(T("Bu çalıştırma için")):
+            st.slider(T("RL episode"), 20, 300, _clamp(a["episodes"], 20, 300, 10), step=10,
+                      key="full_ep")
+            st.toggle(T("Mutation testi"), value=a["mutation"], key="full_mut")
     steps_box = st.sidebar.empty()
+    settings_button()
     header(sample.task_id if sample else None,
-           "Python kodu için kontrol akış grafiği, kod metrikleri ve RL tabanlı test seçimi")
+           T("Python kodu için kontrol akış grafiği, kod metrikleri ve RL tabanlı test seçimi"))
 
     names = ["Genel bakış", "Graph", "Metrikler", "Cover rate", "RL test üretimi",
              "Mutation", "Toplu rapor"]
-    tabs = dict(zip(names, st.tabs(names)))
+    tabs = dict(zip(names, st.tabs([T(n) for n in names])))
     with tabs["Toplu rapor"]:
         _batch_tab()
 
     try:
         if sample is None:
             with tabs["Genel bakış"]:
-                st.info("Başlamak için kenar çubuğundan bir HumanEval problemi seçin, "
-                        "bir .py dosyası yükleyin ya da kod yapıştırın.")
+                st.info(T("Başlamak için kenar çubuğundan bir HumanEval problemi seçin, "
+                          "bir .py dosyası yükleyin ya da kod yapıştırın."))
             return
         try:
             compile(sample.source, sample.task_id, "exec")
         except SyntaxError as exc:
             with tabs["Genel bakış"]:
-                st.error(f"Kod ayrıştırılamadı (satır {exc.lineno}): {exc.msg}")
+                st.error(T("Kod ayrıştırılamadı (satır {line}): {msg}", line=exc.lineno,
+                           msg=exc.msg))
             return
 
         with tabs["Genel bakış"]:

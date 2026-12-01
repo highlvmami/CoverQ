@@ -6,6 +6,9 @@ testiyle cover rate ölçülür. Her adımın ayrıntılı sonucu ve tek bir top
 
 CoverQ skoru (0-100) = 0.40 · satır kapsamı + 0.20 · dal kapsamı
                        + 0.30 · mutation score + 0.10 · testlerin geçme oranı
+
+Ağırlıklar Ayarlar panelinden değiştirilebilir (toplamları hep %100); yukarıdakiler
+varsayılan değerlerdir.
 """
 from __future__ import annotations
 
@@ -14,7 +17,9 @@ from dataclasses import dataclass, field
 
 from batch.datasets import absolutize_imports, sample_tests
 from batch.evaluate import _function_lines, _module_name, _target_functions
+from core.config import Config
 from core.datasets import CodeSample
+from core.i18n import tr
 from core.runner import RunResult, run_tests
 from evaluation.compilation import CompilationReport, compile_check
 from evaluation.mutation import MutationReport, run_mutation
@@ -22,7 +27,7 @@ from metrics.code_metrics import MetricsError, ModuleMetrics, compute_metrics
 from rl.executor import ExecutionError
 from rl.pipeline import RLRun, generate_tests
 
-SCORE_WEIGHTS = {"cover": 0.40, "branch": 0.20, "mutation": 0.30, "pass": 0.10}
+SCORE_WEIGHTS = {"cover": 0.40, "branch": 0.20, "mutation": 0.30, "pass": 0.10}  # varsayılan
 SCORE_TEXT = {"cover": "Satır kapsamı", "branch": "Dal kapsamı",
               "mutation": "Mutation score", "pass": "Testlerin geçme oranı"}
 
@@ -61,6 +66,8 @@ class FullAnalysis:
     mutation: MutationReport | None = None
     own_run: RunResult | None = None
     duration: float = 0.0
+    # Skor ağırlıkları (0-1, toplam 1); verilmezse Ayarlar'daki değerler kullanılır.
+    weights: dict[str, float] = field(default_factory=lambda: dict(Config().score_weights))
 
     # --- toplam değerler -------------------------------------------------
     @property
@@ -101,7 +108,7 @@ class FullAnalysis:
     @property
     def score(self) -> float:
         parts = self.score_parts()
-        return round(sum(SCORE_WEIGHTS[k] * parts[k] for k in SCORE_WEIGHTS), 1)
+        return round(sum(self.weights.get(k, 0.0) * parts[k] for k in SCORE_WEIGHTS), 1)
 
     def summary(self) -> dict:
         """Düz (CSV/JSON'a yazılabilir) toplam sonuç."""
@@ -143,7 +150,7 @@ def analyze_sample(sample: CodeSample, episodes: int | None = None,
 
     def step(i: int, text: str = ""):
         if callback:
-            callback(i, len(STEPS), text or STEPS[i])
+            callback(i, len(STEPS), text or tr(STEPS[i]))
         return out.steps[i], time.perf_counter()
 
     def finish(s: StepResult, t0: float, status: str, detail: str = "") -> None:
@@ -155,10 +162,10 @@ def analyze_sample(sample: CodeSample, episodes: int | None = None,
     if comp.rate < 1.0:
         finish(s, t0, "hata", comp.errors[0].message)
         for rest in out.steps[1:]:
-            rest.status, rest.detail = "atlandı", "Kod derlenemedi."
+            rest.status, rest.detail = "atlandı", tr("Kod derlenemedi.")
         out.duration = time.perf_counter() - started
         return out
-    finish(s, t0, "tamam", "Kaynak bytecode'a derlendi.")
+    finish(s, t0, "tamam", tr("Kaynak bytecode'a derlendi."))
 
     # 2. Metrikler
     s, t0 = step(1)
@@ -176,7 +183,8 @@ def analyze_sample(sample: CodeSample, episodes: int | None = None,
     tested: list[str] = []
     for k, func in enumerate(targets):
         if callback:
-            callback(2, len(STEPS), f"RL test üretimi: {func} ({k + 1}/{len(targets)})")
+            callback(2, len(STEPS), tr("RL test üretimi: {func} ({k}/{n})", func=func,
+                                                k=k + 1, n=len(targets)))
         fr = FunctionResult(func)
         try:
             run: RLRun = generate_tests(sample.source, func, episodes=episodes, verify=False,
@@ -196,13 +204,13 @@ def analyze_sample(sample: CodeSample, episodes: int | None = None,
             fr.error = f"{type(exc).__name__}: {exc}"[:200]
         out.functions.append(fr)
     if not targets:
-        finish(s, t0, "atlandı", "Parametre alan modül düzeyi fonksiyon yok.")
+        finish(s, t0, "atlandı", tr("Parametre alan modül düzeyi fonksiyon yok."))
     elif not parts:
-        err = next((f.error for f in out.functions if f.error), "Test üretilemedi.")
+        err = next((f.error for f in out.functions if f.error), tr("Test üretilemedi."))
         finish(s, t0, "hata", err)
     else:
-        finish(s, t0, "tamam", f"{len(tested)} fonksiyon · {out.tests} test "
-                               f"(rastgele seçim {out.random_tests} test)")
+        finish(s, t0, "tamam", tr("{f} fonksiyon · {t} test (rastgele seçim {r} test)",
+                                  f=len(tested), t=out.tests, r=out.random_tests))
     out.test_code = "\n\n".join(parts)
 
     # 4. Cover rate
@@ -212,20 +220,21 @@ def analyze_sample(sample: CodeSample, episodes: int | None = None,
         out.compilation = compile_check({f"{module}.py": sample.source, **tests})
         out.run = run_tests({f"{module}.py": sample.source}, tests)
         if out.run.ran:
-            finish(s, t0, "tamam", f"satır %{out.cover_rate:.1f} · dal %{out.branch_rate:.1f} · "
-                                   f"{out.run.passed}/{out.run.tests_total} test geçti")
+            finish(s, t0, "tamam", tr("satır %{c} · dal %{b} · {p}/{n} test geçti",
+                                      c=f"{out.cover_rate:.1f}", b=f"{out.branch_rate:.1f}",
+                                      p=out.run.passed, n=out.run.tests_total))
         else:
             finish(s, t0, "hata", out.run.message)
     else:
         out.compilation = comp
-        finish(s, t0, "atlandı", "Çalıştırılacak test yok.")
+        finish(s, t0, "atlandı", tr("Çalıştırılacak test yok."))
 
     # 5. Mutation
     s, t0 = step(4)
     if not with_mutation:
-        finish(s, t0, "atlandı", "Mutation testi kapalı.")
+        finish(s, t0, "atlandı", tr("Mutation testi kapalı."))
     elif out.run is None or not out.run.ran:
-        finish(s, t0, "atlandı", "Önce testlerin çalışması gerekir.")
+        finish(s, t0, "atlandı", tr("Önce testlerin çalışması gerekir."))
     else:
         lines = _function_lines(sample.source, tested) if sample.module_path else None
         out.mutation = run_mutation(sample.source, out.test_code, module=module, lines=lines)
@@ -233,8 +242,9 @@ def analyze_sample(sample: CodeSample, episodes: int | None = None,
             finish(s, t0, "hata", out.mutation.error)
         else:
             r = out.mutation
-            finish(s, t0, "tamam", f"%{out.mutation_score:.1f} · {r.killed + r.timeout}/{r.total} "
-                                   f"mutant öldürüldü")
+            finish(s, t0, "tamam", tr("%{s} · {k}/{n} mutant öldürüldü",
+                                      s=f"{out.mutation_score:.1f}", k=r.killed + r.timeout,
+                                      n=r.total))
 
     # 6. Kendi testi
     s, t0 = step(5)
@@ -242,11 +252,12 @@ def analyze_sample(sample: CodeSample, episodes: int | None = None,
     if own and not sample.module_path:
         out.own_run = run_tests({f"{module}.py": sample.source}, {f"test_{module}.py": own})
         if out.own_run.ran:
-            finish(s, t0, "tamam", f"kendi testiyle satır kapsamı %{out.own_run.cover_rate:.1f}")
+            finish(s, t0, "tamam", tr("kendi testiyle satır kapsamı %{c}",
+                                      c=f"{out.own_run.cover_rate:.1f}"))
         else:
             finish(s, t0, "hata", out.own_run.message)
     else:
-        finish(s, t0, "atlandı", "Örneğin kendi testi yok.")
+        finish(s, t0, "atlandı", tr("Örneğin kendi testi yok."))
 
     out.duration = time.perf_counter() - started
     return out
