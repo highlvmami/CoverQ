@@ -49,9 +49,20 @@ class Candidate:
 
     args: tuple
     kind: str
+    # Sınıf metotlarında ilk ``init_count`` argüman nesneyi kurmak için kullanılır;
+    # None ise hedef doğrudan çağrılır (fonksiyon, staticmethod, classmethod).
+    init_count: int | None = None
 
     def call(self, func_name: str) -> str:
-        return f"{func_name}({', '.join(repr(a) for a in self.args)})"
+        if self.init_count is None:
+            return f"{func_name}({_join(self.args)})"
+        cls, method = func_name.split(".", 1)
+        init, rest = self.args[:self.init_count], self.args[self.init_count:]
+        return f"{cls}({_join(init)}).{method}({_join(rest)})"
+
+
+def _join(args) -> str:
+    return ", ".join(repr(a) for a in args)
 
 
 def _annotation_type(node: ast.expr | None) -> str | None:
@@ -154,25 +165,101 @@ def _classify(args: tuple, boundary_values: set) -> str:
     return KIND_TYPICAL
 
 
+def _decorators(func: ast.FunctionDef) -> set[str]:
+    return {ast.unparse(d).split("(")[0].split(".")[-1] for d in func.decorator_list}
+
+
+def _classes(tree: ast.Module) -> dict[str, ast.ClassDef]:
+    return {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+
+
+def _methods(cls: ast.ClassDef) -> list[ast.FunctionDef]:
+    return [n for n in cls.body if isinstance(n, ast.FunctionDef)]
+
+
 def find_function(source: str, name: str | None = None) -> ast.FunctionDef:
-    """Modül düzeyindeki hedef fonksiyonu bulur (ad verilmezse sonuncusu)."""
+    """Hedef fonksiyonu bulur. ``Sınıf.metot`` biçimindeki adlar sınıf metotlarıdır.
+
+    Ad verilmezse modül düzeyindeki son fonksiyon, yoksa ilk test edilebilir metot seçilir.
+    """
     tree = ast.parse(source)
+    if name and "." in name:
+        cls_name, method = name.split(".", 1)
+        cls = _classes(tree).get(cls_name)
+        for func in _methods(cls) if cls else []:
+            if func.name == method:
+                return func
+        raise ValueError(f"Metot bulunamadı: {name}")
     funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
-    if not funcs:
-        raise ValueError("Kodda modül düzeyinde fonksiyon bulunamadı.")
     if name is None:
-        return funcs[-1]
+        if funcs:
+            return funcs[-1]
+        methods = testable_targets(source)
+        if methods:
+            return find_function(source, methods[0])
+        raise ValueError("Kodda test edilebilir fonksiyon ya da metot bulunamadı.")
     for func in funcs:
         if func.name == name:
             return func
     raise ValueError(f"Fonksiyon bulunamadı: {name}")
 
 
-def param_types(func: ast.FunctionDef) -> list[tuple[str, str]]:
+def target_name(source: str, name: str | None = None) -> str:
+    """Ad verilmezse varsayılan hedefin tam adını (``Sınıf.metot`` dahil) verir."""
+    if name:
+        return name
+    tree = ast.parse(source)
+    if any(isinstance(n, ast.FunctionDef) for n in tree.body):
+        return find_function(source).name
+    targets = testable_targets(source)
+    if not targets:
+        raise ValueError("Kodda test edilebilir fonksiyon ya da metot bulunamadı.")
+    return targets[0]
+
+
+def _is_static(func: ast.FunctionDef) -> bool:
+    return bool(_decorators(func) & {"staticmethod", "classmethod"})
+
+
+def method_init(source: str, name: str) -> ast.FunctionDef | None:
+    """Örnek metodu için sınıfın ``__init__`` tanımı (yoksa None). Statik metotlarda None."""
+    if "." not in name:
+        return None
+    cls_name = name.split(".", 1)[0]
+    cls = _classes(ast.parse(source)).get(cls_name)
+    for func in _methods(cls) if cls else []:
+        if func.name == "__init__":
+            return func
+    return None
+
+
+def is_instance_method(source: str, name: str) -> bool:
+    return "." in name and not _is_static(find_function(source, name))
+
+
+def testable_targets(source: str) -> list[str]:
+    """Test üretilebilecek hedefler: parametre alan modül fonksiyonları, ardından
+    sınıf metotları (``Sınıf.metot``). Özel metotlar (dunder), property'ler ve soyut
+    metotlar atlanır; nesneyi kuran ``__init__`` zaten her metot testinde çalışır."""
+    tree = ast.parse(source)
+    out = [n.name for n in tree.body if isinstance(n, ast.FunctionDef)
+           and (n.args.args or n.args.posonlyargs)]
+    for cls in _classes(tree).values():
+        for func in _methods(cls):
+            if func.name.startswith("__") and func.name.endswith("__"):
+                continue
+            if _decorators(func) & {"property", "setter", "deleter", "cached_property",
+                                    "abstractmethod", "overload"}:
+                continue
+            out.append(f"{cls.name}.{func.name}")
+    return out
+
+
+def param_types(func: ast.FunctionDef, skip_first: bool = False) -> list[tuple[str, str]]:
     """(parametre adı, tahmin edilen tür) listesi. self/cls, *args ve **kwargs atlanır."""
     params = []
-    for arg in func.args.posonlyargs + func.args.args:
-        if arg.arg in ("self", "cls"):
+    for i, arg in enumerate(func.args.posonlyargs + func.args.args):
+        if arg.arg in ("self", "cls") or (skip_first and i == 0):
             continue
         kind = _annotation_type(arg.annotation) or _guess_from_usage(func, arg.arg) or "any"
         params.append((arg.arg, kind))
@@ -186,12 +273,57 @@ def generate_candidates(source: str, func_name: str | None = None,
     cfg = Config()
     max_candidates = max_candidates or cfg.rl.max_candidates
     rng = random.Random(cfg.random_seed if seed is None else seed)
+    func_name = target_name(source, func_name)
     func = find_function(source, func_name)
-    params = param_types(func)
-    nums, strs = _constants(func)
-
+    init_count: int | None = None
     pools: list[list] = []
     boundary_values: set = set()
+    if is_instance_method(source, func_name):
+        init = method_init(source, func_name)
+        init_pools = _pools(init, True, boundary_values, also=func) if init else []
+        init_count = len(init_pools)
+        pools += init_pools
+    pools += _pools(func, "." in func_name and "staticmethod" not in _decorators(func),
+                    boundary_values)
+
+    if not pools:  # parametresiz fonksiyon
+        return [Candidate((), KIND_TYPICAL, init_count)]
+
+    combos: list[tuple] = []
+    seen_combo: set = set()
+
+    def add(combo: tuple) -> None:
+        key = json.dumps(combo, sort_keys=True)
+        if key not in seen_combo:
+            seen_combo.add(key)
+            combos.append(combo)
+
+    # 1) Her değer en az bir kez görünsün (çapraz tarama)
+    for i in range(max(len(p) for p in pools)):
+        add(tuple(p[(i + j) % len(p)] for j, p in enumerate(pools)))
+    # 2) Kalan yeri rastgele kombinasyonlarla doldur
+    attempts = 0
+    while len(combos) < max_candidates and attempts < max_candidates * 20:
+        attempts += 1
+        add(tuple(rng.choice(p) for p in pools))
+
+    return [Candidate(c, _classify(c, boundary_values), init_count)
+            for c in combos[:max_candidates]]
+
+
+def _pools(func: ast.FunctionDef, skip_first: bool, boundary_values: set,
+           also: ast.FunctionDef | None = None) -> list[list]:
+    """Fonksiyonun her parametresi için tekrarsız aday değer listesi.
+
+    ``also`` verilirse onun sabitleri de sınır değer olarak kullanılır (ör. ``__init__``
+    argümanları, test edilen metottaki ``self.bakiye > 1000`` karşılaştırmasına göre)."""
+    params = param_types(func, skip_first)
+    nums, strs = _constants(func)
+    if also is not None:
+        extra_nums, extra_strs = _constants(also)
+        nums = sorted(set(nums) | set(extra_nums))
+        strs = sorted(set(strs) | set(extra_strs))
+    pools: list[list] = []
     defaults = func.args.defaults
     n_without_default = len(params) - len(defaults)
     for index, (_, kind) in enumerate(params):
@@ -217,26 +349,4 @@ def generate_candidates(source: str, func_name: str | None = None,
                 seen.add(key)
                 unique.append(value)
         pools.append(unique)
-
-    if not pools:  # parametresiz fonksiyon
-        return [Candidate((), KIND_TYPICAL)]
-
-    combos: list[tuple] = []
-    seen_combo: set = set()
-
-    def add(combo: tuple) -> None:
-        key = json.dumps(combo, sort_keys=True)
-        if key not in seen_combo:
-            seen_combo.add(key)
-            combos.append(combo)
-
-    # 1) Her değer en az bir kez görünsün (çapraz tarama)
-    for i in range(max(len(p) for p in pools)):
-        add(tuple(p[(i + j) % len(p)] for j, p in enumerate(pools)))
-    # 2) Kalan yeri rastgele kombinasyonlarla doldur
-    attempts = 0
-    while len(combos) < max_candidates and attempts < max_candidates * 20:
-        attempts += 1
-        add(tuple(rng.choice(p) for p in pools))
-
-    return [Candidate(c, _classify(c, boundary_values)) for c in combos[:max_candidates]]
+    return pools

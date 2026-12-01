@@ -102,3 +102,50 @@ def test_testgen_handles_floats_and_unprintable_results():
     assert "pytest.approx(0.30000000000000004)" in code
     assert "yalnızca çalıştırılır" in code
     compile(code, "test_x.py", "exec")
+
+
+HESAP = '''
+class Hesap:
+    def __init__(self, bakiye=0):
+        if bakiye < 0:
+            raise ValueError("negatif")
+        self.bakiye = bakiye
+
+    def durum(self):
+        if self.bakiye > 1000:
+            return "zengin"
+        return "normal"
+
+    @staticmethod
+    def faiz(oran: float):
+        return oran * 2 if oran > 0.5 else 0
+
+    @property
+    def x(self):
+        return 1
+'''
+
+
+def test_class_methods_are_testable_targets():
+    from rl.candidates import testable_targets
+    assert testable_targets(HESAP) == ["Hesap.durum", "Hesap.faiz"]
+
+
+def test_instance_method_builds_object_from_init_arguments():
+    run = generate_tests(HESAP, "Hesap.durum", episodes=60, module="solution")
+    assert run.coverage == 1.0  # __init__ satırları ve 1000 sınırı dahil
+    assert "from solution import Hesap" in run.test_code
+    assert "Hesap(" in run.test_code and ").durum()" in run.test_code
+    assert run.verification.failed == 0 and run.verification.tests_total == run.tests
+
+
+def test_static_method_is_called_on_class():
+    run = generate_tests(HESAP, "Hesap.faiz", episodes=40, module="solution")
+    assert run.coverage == 1.0
+    assert "Hesap.faiz(" in run.test_code
+    assert run.verification.failed == 0
+
+
+def test_cfg_keys_use_class_qualified_names():
+    from graph.cfg_builder import build_cfgs
+    assert {"Hesap.__init__", "Hesap.durum", "Hesap.faiz", "Hesap.x"} <= set(build_cfgs(HESAP))

@@ -11,7 +11,6 @@ Bir örnekte oluşan hata yalnızca o satıra yazılır, koşu devam eder.
 """
 from __future__ import annotations
 
-import ast
 import time
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -25,12 +24,13 @@ from core.runner import run_tests
 from evaluation.compilation import compile_check
 from evaluation.mutation import run_mutation
 from metrics.code_metrics import MetricsError, compute_metrics
+from rl.candidates import find_function, is_instance_method, method_init, testable_targets
 from rl.executor import ExecutionError
 from rl.pipeline import generate_tests
 
 log = get_logger("batch")
 
-MAX_FUNCTIONS = 5  # örnek başına RL ile test üretilecek en fazla fonksiyon
+MAX_FUNCTIONS = 8  # örnek başına RL ile test üretilecek en fazla fonksiyon/metot
 
 
 @dataclass
@@ -69,19 +69,21 @@ def _module_name(sample: CodeSample) -> str:
 
 
 def _target_functions(sample: CodeSample) -> list[str]:
-    tree = ast.parse(sample.source)
-    funcs = [n.name for n in tree.body if isinstance(n, ast.FunctionDef)
-             and (n.args.args or n.args.posonlyargs)]
-    if sample.entry_point in funcs:
+    """Modül fonksiyonları önce, ardından sınıf metotları (``Sınıf.metot``)."""
+    targets = testable_targets(sample.source)
+    if sample.entry_point in targets:
         return [sample.entry_point]
-    return funcs[:MAX_FUNCTIONS]
+    return targets[:MAX_FUNCTIONS]
 
 
 def _function_lines(source: str, names: list[str]) -> set[int]:
-    """Verilen modül düzeyi fonksiyonların gövde satırları."""
+    """Verilen fonksiyon ve metotların (örnek metotlarında ``__init__`` dahil) satırları."""
     lines: set[int] = set()
-    for node in ast.parse(source).body:
-        if isinstance(node, ast.FunctionDef) and node.name in names:
+    for name in names:
+        nodes = [find_function(source, name)]
+        if is_instance_method(source, name):
+            nodes.append(method_init(source, name))
+        for node in filter(None, nodes):
             lines.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
     return lines
 
@@ -160,7 +162,7 @@ def evaluate_sample(dataset: str, sample: CodeSample, episodes: int | None = Non
 
         if with_mutation and run.ran:
             # Gerçek projelerden gelen büyük modüllerde mutantlar yalnızca test üretilen
-            # fonksiyonlarda üretilir; testi hiç yazılmamış sınıfların mutantları skoru
+            # fonksiyon ve metotlarda üretilir; testi yazılmamış kısımların mutantları skoru
             # anlamsız biçimde düşürür. Küçük örneklerde (HumanEval) tüm modül kullanılır.
             lines = _function_lines(sample.source, tested) if sample.module_path else None
             report = run_mutation(sample.source, test_code, module=module, lines=lines)

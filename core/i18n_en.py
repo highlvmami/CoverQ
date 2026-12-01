@@ -120,9 +120,9 @@ EN: dict[str, str] = {
     "Zaman aşımı": "Timeout",
     "Beklenmeyen hata": "Unexpected error",
     # --- RL ---
-    "RL test üretimi için modül düzeyinde bir fonksiyon gerekiyor.":
+    "RL test üretimi için parametre alan bir fonksiyon ya da sınıf metodu gerekiyor.":
         "RL test generation needs a module-level function.",
-    "Hedef fonksiyon": "Target function",
+    "Hedef fonksiyon / metot": "Target function / method",
     "Ödüle mutant öldürmeyi de ekle (mutation score'u artırır)":
         "Also reward killing mutants (raises the mutation score)",
     "RL ile test üret": "Generate tests with RL",
@@ -265,7 +265,7 @@ EN: dict[str, str] = {
     "örnek başarılı": "samples succeeded",
     "Başarılı": "Succeeded",
     "Derlenemedi": "Did not compile",
-    "Fonksiyon yok": "No function",
+    "Fonksiyon / metot yok": "No function / method",
     "Cover rate dağılımı": "Cover rate distribution",
     "Fonksiyon başına test sayısı (aynı kapsam)": "Tests per function (same coverage)",
     "RL ajanı": "RL agent",
@@ -316,7 +316,7 @@ EN: dict[str, str] = {
     "Kod derlenemedi.": "The code did not compile.",
     "Kaynak bytecode'a derlendi.": "Source compiled to bytecode.",
     "RL test üretimi: {func} ({k}/{n})": "RL test generation: {func} ({k}/{n})",
-    "Parametre alan modül düzeyi fonksiyon yok.": "No module-level function that takes parameters.",
+    "Test edilebilir fonksiyon ya da metot yok.": "No testable function or method.",
     "Test üretilemedi.": "No tests could be generated.",
     "{f} fonksiyon · {t} test (rastgele seçim {r} test)":
         "{f} functions · {t} tests (random selection {r} tests)",

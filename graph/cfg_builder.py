@@ -200,12 +200,27 @@ def iter_functions(tree: ast.AST):
             yield node
 
 
+def _qualified_names(tree: ast.AST) -> dict[int, str]:
+    """Sınıf metotları için ``Sınıf.metot`` biçiminde adlar (id(düğüm) -> ad)."""
+    names: dict[int, str] = {}
+    for cls in ast.walk(tree):
+        if isinstance(cls, ast.ClassDef):
+            for node in cls.body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    names[id(node)] = f"{cls.name}.{node.name}"
+    return names
+
+
 def build_cfgs(source: str) -> dict[str, nx.DiGraph]:
-    """Kaynak koddaki her fonksiyon için CFG üretir. Anahtar: fonksiyon adı."""
+    """Kaynak koddaki her fonksiyon ve sınıf metodu için CFG üretir.
+
+    Anahtar fonksiyon adıdır; metotlarda ``Sınıf.metot`` kullanılır."""
     tree = ast.parse(source)
+    qualified = _qualified_names(tree)
     cfgs: dict[str, nx.DiGraph] = {}
     for func in iter_functions(tree):
-        key = func.name if func.name not in cfgs else f"{func.name}@L{func.lineno}"
+        name = qualified.get(id(func), func.name)
+        key = name if name not in cfgs else f"{name}@L{func.lineno}"
         cfgs[key] = CFGBuilder(func).build()
     return cfgs
 

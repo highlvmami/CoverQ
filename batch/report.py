@@ -149,7 +149,7 @@ def render_html(summary: dict, df: pd.DataFrame) -> str:
     status = s.get("status_counts", {})
     status_names = {"ok": (tr("Başarılı"), ACCENT), "error": (tr("Hata"), WARN),
                     "compile_error": (tr("Derlenemedi"), "#C92A2A"),
-                    "no_function": (tr("Fonksiyon yok"), GREY)}
+                    "no_function": (tr("Fonksiyon / metot yok"), GREY)}
     donut = _donut([(status_names.get(k, (k, GREY))[0], v, status_names.get(k, (k, GREY))[1])
                     for k, v in status.items()], f'{s["ok"]}/{s["samples"]}', tr("örnek başarılı"))
 

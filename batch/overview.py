@@ -204,7 +204,7 @@ def analyze_sample(sample: CodeSample, episodes: int | None = None,
             fr.error = f"{type(exc).__name__}: {exc}"[:200]
         out.functions.append(fr)
     if not targets:
-        finish(s, t0, "atlandı", tr("Parametre alan modül düzeyi fonksiyon yok."))
+        finish(s, t0, "atlandı", tr("Test edilebilir fonksiyon ya da metot yok."))
     elif not parts:
         err = next((f.error for f in out.functions if f.error), tr("Test üretilemedi."))
         finish(s, t0, "hata", err)

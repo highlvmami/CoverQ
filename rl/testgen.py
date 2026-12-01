@@ -35,12 +35,12 @@ def build_test_file(func_name: str, results: list[CandidateResult],
         f'"""{func_name} için CoverQ tarafından seçilen test girdileri."""',
         "import pytest",
         "",
-        f"from {module} import {func_name}",
+        f"from {module} import {func_name.split('.')[0]}",
         "",
     ]
     for i, res in enumerate(results, start=1):
         call = res.candidate.call(func_name)
-        lines += ["", f"def test_{func_name}_{i}():"]
+        lines += ["", f"def test_{func_name.replace('.', '_')}_{i}():"]
         if res.raised:
             exc = res.raised if isinstance(getattr(builtins, res.raised, None), type) \
                 else "Exception"

@@ -18,7 +18,7 @@ from pathlib import Path
 from core.config import Config
 from core.logger import get_logger
 from core.resumable import run_resumable
-from rl.candidates import Candidate, find_function
+from rl.candidates import Candidate, find_function, is_instance_method, method_init
 
 log = get_logger("rl.executor")
 
@@ -26,9 +26,21 @@ log = get_logger("rl.executor")
 _HARNESS = r'''
 import importlib.util, json, sys, time
 
-target_path, func_name, cands_path, out_path, limit, start = sys.argv[1:7]
-limit, start = int(limit), int(start)
+target_path, func_name, cands_path, out_path, limit, n_init, start = sys.argv[1:8]
+limit, start, n_init = int(limit), int(start), int(n_init)
 sys.setrecursionlimit(3000)
+
+
+def _resolve(namespace, name, n_init):
+    """Hedefi çağıran fonksiyon. Örnek metotlarında nesne ilk n_init argümanla kurulur."""
+    parts = name.split(".")
+    if n_init < 0:
+        obj = namespace[parts[0]]
+        for part in parts[1:]:
+            obj = getattr(obj, part)
+        return lambda args: obj(*args)
+    cls = namespace[parts[0]]
+    return lambda args: getattr(cls(*args[:n_init]), parts[1])(*args[n_init:])
 
 
 class _Budget(BaseException):
@@ -38,8 +50,8 @@ class _Budget(BaseException):
 spec = importlib.util.spec_from_file_location("coverq_target", target_path)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-func = getattr(module, func_name)
-code_file = func.__code__.co_filename
+func = _resolve(vars(module), func_name, n_init)
+code_file = module.__file__
 
 with open(cands_path, encoding="utf-8") as fh:
     candidates = json.load(fh)
@@ -80,7 +92,7 @@ for raw in candidates[start:]:
     args = json.loads(json.dumps(raw))
     sys.settrace(tracer)
     try:
-        value = func(*args)
+        value = func(args)
     except _Budget:
         entry["budget"] = True
     except BaseException as exc:  # noqa: BLE001 - kullanıcı kodu her şeyi fırlatabilir
@@ -125,16 +137,28 @@ _TIMEOUT_ENTRY = {"returned": None, "json_ok": False, "repr": "", "raised": None
                   "budget": True, "lines": [], "arcs": []}
 
 
+def _init_arg(candidates: list[Candidate]) -> int:
+    """Harness için nesne kurma argümanı sayısı (-1: doğrudan çağrı)."""
+    n = candidates[0].init_count if candidates else None
+    return -1 if n is None else n
+
+
 class ExecutionError(RuntimeError):
     """Kod içe aktarılamadı ya da çalıştırma zaman aşımına uğradı."""
 
 
 def target_lines(source: str, func_name: str | None = None) -> frozenset[int]:
-    """Fonksiyon gövdesindeki çalıştırılabilir ifade satırları (docstring hariç)."""
+    """Fonksiyon gövdesindeki çalıştırılabilir ifade satırları (docstring hariç).
+
+    Örnek metotlarında nesneyi kuran ``__init__`` gövdesi de hedefe dahildir."""
     func = find_function(source, func_name)
-    body = func.body[1:] if ast.get_docstring(func) else func.body
+    funcs = [func]
+    if func_name and is_instance_method(source, func_name):
+        init = method_init(source, func_name)
+        funcs += [init] if init else []
+    stmts = [s for f in funcs for s in (f.body[1:] if ast.get_docstring(f) else f.body)]
     lines: set[int] = set()
-    for stmt in body:
+    for stmt in stmts:
         for node in ast.walk(stmt):
             if isinstance(node, ast.stmt):
                 lines.add(node.lineno)
@@ -154,7 +178,8 @@ def execute_candidates(source: str, func_name: str, candidates: list[Candidate],
         (work / "cands.json").write_text(json.dumps([list(c.args) for c in candidates]),
                                          encoding="utf-8")
         cmd = [cfg.runner.python_executable or sys.executable, "harness.py", str(target),
-               func_name, "cands.json", "out.jsonl", str(cfg.rl.trace_line_limit)]
+               func_name, "cands.json", "out.jsonl", str(cfg.rl.trace_line_limit),
+               str(_init_arg(candidates))]
         try:
             raw = run_resumable(cmd, work, work / "out.jsonl", len(candidates),
                                 item_timeout=3.0, total_timeout=timeout,
@@ -185,9 +210,22 @@ def execute_candidates(source: str, func_name: str, candidates: list[Candidate],
 _KILL_HARNESS = r'''
 import json, sys, time
 
-func_name, mutants_path, cands_path, expected_path, out_path, limit, start = sys.argv[1:8]
-limit, start = int(limit), int(start)
+func_name, mutants_path, cands_path, expected_path, out_path, limit, n_init, start = \
+    sys.argv[1:9]
+limit, start, n_init = int(limit), int(start), int(n_init)
 sys.setrecursionlimit(3000)
+
+
+def _resolve(namespace, name, n_init):
+    """Hedefi çağıran fonksiyon. Örnek metotlarında nesne ilk n_init argümanla kurulur."""
+    parts = name.split(".")
+    if n_init < 0:
+        obj = namespace[parts[0]]
+        for part in parts[1:]:
+            obj = getattr(obj, part)
+        return lambda args: obj(*args)
+    cls = namespace[parts[0]]
+    return lambda args: getattr(cls(*args[:n_init]), parts[1])(*args[n_init:])
 mutants = json.load(open(mutants_path, encoding="utf-8"))
 candidates = json.load(open(cands_path, encoding="utf-8"))
 expected = json.load(open(expected_path, encoding="utf-8"))
@@ -212,7 +250,7 @@ def outcome(func, args):
 
     sys.settrace(tracer)
     try:
-        value = func(*json.loads(json.dumps(args)))
+        value = func(json.loads(json.dumps(args)))
     except _Budget:
         return "budget"
     except BaseException as exc:
@@ -231,7 +269,7 @@ for source in mutants[start:]:
     killers = []
     try:
         exec(compile(source, "<mutant>", "exec"), namespace)
-        func = namespace[func_name]
+        func = _resolve(namespace, func_name, n_init)
     except BaseException:
         killers = [i for i in range(len(candidates)) if expected[i] is not None]
     else:
@@ -267,7 +305,8 @@ def mutant_kill_matrix(func_name: str, results: list[CandidateResult],
         (work / "harness.py").write_text(_KILL_HARNESS, encoding="utf-8")
         cmd = [cfg.runner.python_executable or sys.executable, "harness.py", func_name,
                "mutants.json", "cands.json", "expected.json", "out.jsonl",
-               str(cfg.rl.trace_line_limit // 10)]
+               str(cfg.rl.trace_line_limit // 10),
+               str(_init_arg([r.candidate for r in results]))]
         try:
             # Takılan mutant (ör. dev sayılarla hesap) hiçbir adaya yazılmaz, atlanır
             per_mutant = run_resumable(cmd, work, work / "out.jsonl", len(mutant_sources),

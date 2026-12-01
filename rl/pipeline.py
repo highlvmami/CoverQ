@@ -10,7 +10,7 @@ from core.runner import RunResult, run_code_and_tests
 from evaluation.mutation import generate_mutants
 from rl.agent import QLearningAgent
 from rl.candidates import KIND_BOUNDARY, KIND_EMPTY, KIND_NEGATIVE, KIND_TYPICAL, \
-    find_function, generate_candidates
+    generate_candidates, target_name
 from rl.env import TestSelectionEnv
 from rl.executor import CandidateResult, ExecutionError, execute_candidates, \
     mutant_kill_matrix, target_lines
@@ -50,7 +50,7 @@ def generate_tests(source: str, func_name: str | None = None, episodes: int | No
     """Hedef fonksiyon için RL ile test girdisi seçer ve pytest dosyası üretir."""
     cfg = Config()
     started = time.perf_counter()
-    func_name = func_name or find_function(source).name
+    func_name = target_name(source, func_name)
     episodes = episodes or cfg.rl.episodes
 
     candidates = generate_candidates(source, func_name)

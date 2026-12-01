@@ -28,6 +28,7 @@ from evaluation import MutantStatus, compile_check, run_mutation, timing_summary
 from evaluation.mutation import OPERATOR_NAMES  # noqa: E402
 from evaluation.mutation import STATUS_TEXT as MUTANT_TEXT  # noqa: E402
 from rl.executor import ExecutionError  # noqa: E402
+from rl.candidates import testable_targets  # noqa: E402
 from rl.pipeline import RLRun, generate_tests  # noqa: E402
 from batch.datasets import list_datasets, load_dataset, load_folder_dataset, load_table_dataset  # noqa: E402
 from batch.evaluate import evaluate_dataset  # noqa: E402
@@ -283,8 +284,10 @@ def _coverage_tab(sample: CodeSample) -> None:
 
 
 def _top_level_functions(source: str) -> list[str]:
+    """Modül fonksiyonları ve sınıf metotları (``Sınıf.metot``)."""
     import ast
-    return [n.name for n in ast.parse(source).body if isinstance(n, ast.FunctionDef)]
+    funcs = [n.name for n in ast.parse(source).body if isinstance(n, ast.FunctionDef)]
+    return funcs + [t for t in testable_targets(source) if "." in t]
 
 
 def _kind_pie(counts: dict[str, int]):
@@ -303,11 +306,13 @@ def _kind_pie(counts: dict[str, int]):
 def _rl_tab(sample: CodeSample) -> None:
     funcs = _top_level_functions(sample.source)
     if not funcs:
-        st.info(T("RL test üretimi için modül düzeyinde bir fonksiyon gerekiyor."))
+        st.info(T("RL test üretimi için parametre alan bir fonksiyon ya da sınıf metodu gerekiyor."))
         return
-    default = funcs.index(sample.entry_point) if sample.entry_point in funcs else len(funcs) - 1
+    plain = [f for f in funcs if "." not in f]
+    default = funcs.index(sample.entry_point) if sample.entry_point in funcs \
+        else (len(plain) - 1 if plain else 0)
     c1, c2 = st.columns([2, 1])
-    func = c1.selectbox(T("Hedef fonksiyon"), funcs, index=default, key="rl_func")
+    func = c1.selectbox(T("Hedef fonksiyon / metot"), funcs, index=default, key="rl_func")
     episodes = c2.slider("Episode", 20, 500,
                          _clamp(PREFS["analysis"]["episodes"], 20, 500, 10), step=10)
     aware = st.toggle(T("Ödüle mutant öldürmeyi de ekle (mutation score'u artırır)"),
@@ -385,7 +390,7 @@ def _rl_tab(sample: CodeSample) -> None:
     with st.expander(T("Üretilen pytest dosyası"), expanded=True):
         st.code(run.test_code, language="python")
     st.download_button(T("pytest dosyasını indir"), run.test_code,
-                       file_name=f"test_{run.func_name}.py", mime="text/x-python")
+                       file_name=f"test_{run.func_name.replace('.', '_')}.py", mime="text/x-python")
 
 
 def _donut(values: list[float], colors: list[str], center: str, sub: str):
