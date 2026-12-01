@@ -138,3 +138,24 @@ def test_window_runs_on_main_thread(monkeypatch):
                         lambda: seen.setdefault("name", threading.current_thread().name) and 0)
     desktop_main.main(["CoverQ.exe"])
     assert seen["name"] == "MainThread"
+
+
+def test_window_allows_downloads(monkeypatch):
+    # İndirme düğmeleri (rapor, test, CSV) pencerede çalışsın diye indirmeye izin verilir.
+    import sys
+    import types
+
+    class Events:
+        def __init__(self):
+            self.closed = self
+
+        def __iadd__(self, other):
+            return self
+
+    fake = types.SimpleNamespace(settings={"ALLOW_DOWNLOADS": False},
+                                 create_window=lambda *a, **k: types.SimpleNamespace(
+                                     events=Events()),
+                                 start=lambda *a, **k: None)
+    monkeypatch.setitem(sys.modules, "webview", fake)
+    assert desktop_main.run_window() == 0
+    assert fake.settings["ALLOW_DOWNLOADS"] is True

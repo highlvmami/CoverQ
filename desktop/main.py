@@ -200,6 +200,9 @@ def run_window() -> int:
 
     from core.version import __version__
 
+    # pywebview varsayılan olarak indirmeleri engeller; rapor, test ve CSV indirme
+    # düğmeleri "Farklı kaydet" penceresi açabilsin diye açılır.
+    webview.settings["ALLOW_DOWNLOADS"] = True
     state: dict = {}
     window = webview.create_window(f"CoverQ {__version__}",
                                    html=SPLASH.replace("{version}", __version__),
