@@ -21,12 +21,15 @@ from core.config import Config
 from core.export import merge_test_files
 from core.datasets import CodeSample
 from core.i18n import tr
+from core.logger import get_logger
 from core.runner import RunResult, run_tests
 from evaluation.compilation import CompilationReport, compile_check
 from evaluation.mutation import MutationReport, run_mutation
 from metrics.code_metrics import MetricsError, ModuleMetrics, compute_metrics
 from rl.executor import ExecutionError
 from rl.pipeline import RLRun, generate_tests
+
+log = get_logger("analysis")
 
 SCORE_WEIGHTS = {"cover": 0.40, "branch": 0.20, "mutation": 0.30, "pass": 0.10}  # varsayılan
 SCORE_TEXT = {"cover": "Satır kapsamı", "branch": "Dal kapsamı",
@@ -156,6 +159,11 @@ def analyze_sample(sample: CodeSample, episodes: int | None = None,
 
     def finish(s: StepResult, t0: float, status: str, detail: str = "") -> None:
         s.status, s.detail, s.duration = status, detail, round(time.perf_counter() - t0, 2)
+        msg = "%s · %s: %s · %s"
+        if status == "hata":
+            log.error(msg, sample.task_id, s.name, "hata", detail)
+        else:
+            log.info(msg, sample.task_id, s.name, status, detail)
 
     # 1. Derleme
     s, t0 = step(0)

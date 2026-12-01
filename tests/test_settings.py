@@ -114,7 +114,9 @@ def test_every_ui_text_has_english_translation():
     missing += [hint for _, hint in _LINE_HINTS if hint not in EN]
     from core.history import KIND_TEXT, METRICS
     from evaluation.suggest import HINTS
-    missing += [t for t in [*KIND_TEXT.values(), *HINTS.values(), "Geçmiş"] if t not in EN]
+    from core.log_view import KIND_TEXT as LOG_KINDS
+    missing += [t for t in LOG_KINDS.values() if t not in EN]
+    missing += [t for t in [*KIND_TEXT.values(), *HINTS.values(), "Geçmiş", "Loglar"] if t not in EN]
     missing += [label for rows in METRICS.values() for _, label, _ in rows if label not in EN]
     assert not missing
 

@@ -35,7 +35,7 @@ from batch.evaluate import evaluate_dataset  # noqa: E402
 from batch.interpret import interpret  # noqa: E402
 from batch.overview import SCORE_TEXT, SCORE_WEIGHTS, FullAnalysis, analyze_sample  # noqa: E402
 from batch.report import COLUMN_TEXT, render_html, save_report, summarize, to_frame  # noqa: E402
-from core import history, settings  # noqa: E402
+from core import history, log_view, maintenance, settings  # noqa: E402
 from core.export import export_bundle, export_test_file, merge_test_files  # noqa: E402
 from batch.sample_report import render_analysis_html, render_analysis_pdf, render_batch_pdf  # noqa: E402
 from evaluation.suggest import suggest_tests, suggestion_tests  # noqa: E402
@@ -754,6 +754,56 @@ def _history_tab(sample: CodeSample | None) -> None:
         st.rerun()
 
 
+def _log_tab() -> None:
+    """Log dosyaları: hatalar kırmızı, uyarılar turuncu, başarılı işler yeşil."""
+    files = maintenance.log_files(Config().log_dir)
+    st.subheader(T("Loglar"))
+    if not files:
+        st.info(T("Henüz log kaydı yok. Analiz çalıştıkça kayıtlar burada görünür."))
+        return
+    c1, c2, c3 = st.columns([1, 2, 1])
+    path = c1.selectbox(T("Log dosyası"), files, format_func=lambda p: p.name, key="log_file")
+    kinds = c2.multiselect(T("Göster"), list(log_view.KIND_TEXT),
+                           default=list(log_view.KIND_TEXT),
+                           format_func=lambda k: T(log_view.KIND_TEXT[k]), key="log_kinds")
+    limit = c3.number_input(T("Son kayıt"), 50, 5000, 300, step=50, key="log_limit")
+    query = st.text_input(T("Ara"), key="log_query", placeholder=T("ör. mutation, HumanEval/0"))
+    entries = log_view.read(path)
+    n = log_view.counts(entries)
+    k = st.columns(4)
+    kpi(k[0], T("Hata"), n[log_view.ERROR], color=WARN)
+    kpi(k[1], T("Uyarı"), n[log_view.WARNING])
+    kpi(k[2], T("Başarılı"), n[log_view.SUCCESS])
+    kpi(k[3], T("Toplam kayıt"), len(entries))
+    shown = [e for e in entries if e.kind in kinds
+             and (not query or query.lower() in f"{e.source} {e.message}".lower())]
+    shown = shown[-int(limit):][::-1]   # en yeni üstte
+    if not shown:
+        st.info(T("Filtreye uyan kayıt yok."))
+    else:
+        bg = {log_view.ERROR: "rgba(201,42,42,.12)", log_view.WARNING: "rgba(232,89,12,.12)",
+              log_view.SUCCESS: "rgba(43,138,62,.12)", log_view.INFO: "transparent"}
+        rows = "".join(
+            f'<div style="background:{bg[e.kind]};border-left:4px solid '
+            f'{log_view.KIND_COLOR[e.kind]};padding:4px 10px;margin:2px 0;border-radius:4px">'
+            f'<span style="color:{log_view.KIND_COLOR[e.kind]};font-weight:600">'
+            f'{html.escape(T(log_view.KIND_TEXT[e.kind]))}</span> '
+            f'<span style="opacity:.65">{html.escape(e.time)} · {html.escape(e.source)}</span>'
+            f'<div style="white-space:pre-wrap">{html.escape(e.message)}</div></div>'
+            for e in shown)
+        st.html('<div style="font-family:ui-monospace,Consolas,monospace;font-size:13px;'
+                f'max-height:620px;overflow-y:auto">{rows}</div>')
+    d1, d2 = st.columns(2)
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        raw = b""
+    d1.download_button(T("Log dosyasını indir"), raw, path.name, "text/plain", width="stretch")
+    if d2.button(T("Logları temizle"), key="log_clear", width="stretch"):
+        maintenance.clear_logs(Config().log_dir)
+        st.rerun()
+
+
 STEP_ICON = {"tamam": "✅", "atlandı": "➖", "hata": "❌", "bekliyor": "⏳"}
 
 
@@ -953,7 +1003,7 @@ def main() -> None:
            T("Python kodu için kontrol akış grafiği, kod metrikleri ve RL tabanlı test seçimi"))
 
     names = ["Genel bakış", "Graph", "Metrikler", "Cover rate", "RL test üretimi",
-             "Mutation", "Toplu rapor", "Geçmiş"]
+             "Mutation", "Toplu rapor", "Geçmiş", "Loglar"]
     tabs = dict(zip(names, st.tabs([T(n) for n in names])))
     with tabs["Toplu rapor"]:
         _batch_tab()
@@ -997,6 +1047,8 @@ def main() -> None:
         # Geçmiş en son çizilir; bu çalıştırmada eklenen kayıt da görünür.
         with tabs["Geçmiş"]:
             _history_tab(sample)
+        with tabs["Loglar"]:
+            _log_tab()
 
 
 main()

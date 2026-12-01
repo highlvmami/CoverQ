@@ -106,3 +106,23 @@ def test_overview_suggestions_and_report_buttons():
         assert not at.exception
         assert any("Test önerileri" in h.value for h in at.subheader)
     assert any("Sunum raporu" in h.value for h in at.subheader)
+
+
+def test_log_lines_are_classified():
+    from core import log_view as lv
+    text = ("2026-12-01 10:00:00,1 | INFO     | coverq.runner | Çalıştırma: ok, 3 test, cover rate %100.00, 0.7 sn\n"
+            "2026-12-01 10:00:01,1 | INFO     | coverq.runner | Çalıştırma: tests_failed, 3 test, cover rate %50.00, 0.7 sn\n"
+            "2026-12-01 10:00:02,1 | WARNING  | coverq.runner | Zaman aşımı: 30.0 sn\n"
+            "2026-12-01 10:00:03,1 | ERROR    | coverq.analysis | x · Mutation: hata · bozuk\n"
+            "Traceback (most recent call last):\n  File \"a.py\"\n"
+            "2026-12-01 10:00:04,1 | INFO     | coverq.rl.executor | 60 aday çalıştırıldı\n")
+    entries = lv.parse(text)
+    assert [e.kind for e in entries] == [lv.SUCCESS, lv.ERROR, lv.WARNING, lv.ERROR, lv.INFO]
+    assert "Traceback" in entries[3].message
+    assert lv.counts(entries)[lv.ERROR] == 2
+
+
+def test_log_tab_renders():
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception
+    assert any(h.value == "Loglar" for h in at.subheader)

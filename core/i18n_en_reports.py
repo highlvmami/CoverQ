@@ -166,4 +166,20 @@ EN_REPORTS = {
     "tablodaki Hata sütununda.":
         "{n} samples could not be measured (compile error, no function or import error). "
         "See the Error column in the table for details.",
+    # --- loglar ---
+    "Loglar": "Logs",
+    "Henüz log kaydı yok. Analiz çalıştıkça kayıtlar burada görünür.":
+        "No log entries yet. Entries appear here as analyses run.",
+    "Log dosyası": "Log file",
+    "Göster": "Show",
+    "Son kayıt": "Last entries",
+    "Ara": "Search",
+    "ör. mutation, HumanEval/0": "e.g. mutation, HumanEval/0",
+    "Hata": "Error",
+    "Uyarı": "Warning",
+    "Başarılı": "Successful",
+    "Bilgi": "Info",
+    "Toplam kayıt": "Total entries",
+    "Filtreye uyan kayıt yok.": "No entries match the filter.",
+    "Log dosyasını indir": "Download log file",
 }

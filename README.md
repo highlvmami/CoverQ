@@ -86,6 +86,7 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 | | Analiz geçmişi: her koşu kaydedilir; skor trendi grafiği, iki koşuyu ölçüm ölçüm karşılaştırma, CSV dışa aktarma | ✅ |
 | | Sunuma hazır rapor: tek kod analizi için HTML ve PDF (skor, yorum, mutantlar, kaynak kod, testler), toplu değerlendirme için PDF; ek paket gerektirmez | ✅ |
 | | Hayatta kalan mutantlar için test önerisi: mutantı öldüren girdi bulunur, "şu testi ekle" olarak gösterilir ve tek tıkla mutation score yeniden ölçülür | ✅ |
+| | Log sayfası: hatalar kırmızı, uyarılar turuncu, başarılı işler yeşil; türe göre süzme, arama, indirme ve temizleme | ✅ |
 | | Ayarlar paneli: analiz varsayılanları, skor ağırlıkları, güncellemeler, klasörler, bakım, koyu tema, yazı boyutu, Türkçe/İngilizce arayüz | ✅ |
 
 ## Nasıl çalışır
