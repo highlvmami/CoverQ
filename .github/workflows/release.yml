@@ -58,6 +58,23 @@ jobs:
           "$exe" -m pytest --version
           "$exe" -c "from batch.overview import analyze_sample; from core.datasets import get_humaneval; a = analyze_sample(get_humaneval(0), episodes=30); assert a.score == 100, [(s.name, s.status, s.detail) for s in a.steps]"
 
+      - name: Güncellemeyi dene (Türkçe karakterli klasörde kopyala ve yeniden başlat)
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP "Kullanıcı Oruçoğlu"
+          $new = Join-Path $root "yeni sürüm"
+          $app = Join-Path $root "CoverQ"
+          Copy-Item -Recurse dist/CoverQ $new
+          New-Item -ItemType Directory -Force $app | Out-Null
+          Set-Content -Path (Join-Path $new "isaret.txt") -Value "yeni" -Encoding utf8
+          $old = Start-Process python -ArgumentList "-c","import time; time.sleep(4)" -PassThru
+          $p = Start-Process (Join-Path $new "CoverQ.exe") -ArgumentList "--apply-update","`"$new`"","`"$app`"",$old.Id,"--no-restart" -PassThru -Wait
+          Get-Content (Join-Path $HOME "CoverQ/logs/update.log")
+          if (-not (Test-Path (Join-Path $app "isaret.txt"))) { throw "Yeni dosyalar kopyalanmadı" }
+          if (-not (Test-Path (Join-Path $app "CoverQ.exe"))) { throw "CoverQ.exe kopyalanmadı" }
+          if (-not $old.HasExited) { throw "Eski süreç kapanmadan kopyalandı" }
+          & (Join-Path $app "CoverQ.exe") -c "from core.version import __version__; print('kurulan', __version__)" | Out-Host
+
       - name: Kurulum sihirbazı
         run: pyinstaller Setup.spec --noconfirm
 

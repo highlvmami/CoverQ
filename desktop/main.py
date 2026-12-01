@@ -159,6 +159,9 @@ def _boot(window, state: dict) -> None:
     from desktop import updater
 
     status = lambda text: _set_status(window, text)  # noqa: E731
+    if FROZEN and updater.finish_update():
+        status(f"v{updater.__version__} sürümüne güncellendi.")
+        time.sleep(1.0)
     release = None
     if auto_update_enabled():
         status("Güncellemeler denetleniyor...")
@@ -166,10 +169,13 @@ def _boot(window, state: dict) -> None:
     if release is not None:
         status(f"Yeni sürüm bulundu: v{release.version}")
         try:
-            if FROZEN:
+            if FROZEN and not updater.should_install(release.version):
+                status(f"v{release.version} daha önce kurulamadı; mevcut sürümle devam ediliyor.")
+                time.sleep(1.5)
+            elif FROZEN:
                 new_dir = updater.prepare_frozen_update(release, status)
-                status("Güncelleme kuruluyor, uygulama yeniden başlayacak...")
-                updater.launch_swap(new_dir)
+                status("Güncelleme kuruluyor, uygulama birkaç saniye içinde yeniden açılacak...")
+                updater.launch_apply(release, new_dir)
                 time.sleep(0.5)
                 window.destroy()
                 os._exit(0)
@@ -214,6 +220,11 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
+    if len(argv) >= 5 and argv[1] == "--apply-update":
+        # Yeni sürümün exe'si: eski uygulama kapanınca dosyaları kurup yeniden başlatır.
+        from desktop import updater
+        return updater.apply_update(Path(argv[2]), Path(argv[3]), int(argv[4]),
+                                    restart="--no-restart" not in argv)
     if FROZEN:
         import multiprocessing
         multiprocessing.freeze_support()  # toplu değerlendirmenin alt süreçleri için

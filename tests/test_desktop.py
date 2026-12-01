@@ -42,11 +42,71 @@ def test_offline_means_no_update(monkeypatch):
     assert updater.check() is None
 
 
-def test_swap_script_waits_copies_and_restarts():
-    script = updater.swap_script(Path("C:/tmp/new"), Path("C:/Apps/CoverQ"), 4242)
-    assert 'PID eq 4242' in script
-    assert "robocopy" in script and "/E" in script
-    assert "CoverQ.exe" in script
+def test_apply_update_waits_copies_and_restarts(tmp_path, monkeypatch):
+    import subprocess
+    new = tmp_path / "yeni sürüm (ğüşiöç)"
+    app = tmp_path / "Kullanıcılar" / "Oruçoğlu" / "CoverQ"
+    (new / "_internal").mkdir(parents=True)
+    (new / "CoverQ.exe").write_bytes(b"yeni")
+    (new / "_internal" / "core.txt").write_text("1.2.0", encoding="utf-8")
+    app.mkdir(parents=True)
+    (app / "CoverQ.exe").write_bytes(b"eski")
+    (app / "ayar.json").write_text("{}", encoding="utf-8")
+    started = []
+    monkeypatch.setattr(updater, "_spawn_detached", lambda cmd, cwd: started.append(cmd))
+    import threading
+    old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.5)"])
+    threading.Thread(target=old.wait, daemon=True).start()   # süreç kapanınca toplansın
+    log = tmp_path / "update.log"
+    assert updater.apply_update(new, app, old.pid, log_file=log) == 0
+    old.wait()
+    assert (app / "CoverQ.exe").read_bytes() == b"yeni"
+    assert (app / "_internal" / "core.txt").read_text(encoding="utf-8") == "1.2.0"
+    assert (app / "ayar.json").exists()                 # eski kullanıcı dosyası silinmez
+    assert started == [[str(app / "CoverQ.exe")]]
+    assert "Tüm dosyalar kopyalandı" in log.read_text(encoding="utf-8")
+
+
+def test_copy_tree_retries_locked_file(tmp_path, monkeypatch):
+    src, dst = tmp_path / "a", tmp_path / "b"
+    src.mkdir()
+    (src / "x.dll").write_text("x", encoding="utf-8")
+    calls = {"n": 0}
+    real = updater.shutil.copy2
+
+    def flaky(a, b):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise PermissionError("kilitli")
+        return real(a, b)
+    monkeypatch.setattr(updater.shutil, "copy2", flaky)
+    assert updater.copy_tree(src, dst, delay=0) == []
+    assert (dst / "x.dll").exists() and calls["n"] == 3
+
+
+def test_update_loop_guard(tmp_path, monkeypatch):
+    monkeypatch.setattr(updater, "STATE_FILE", tmp_path / "update_state.json")
+    monkeypatch.setattr(updater, "UPDATE_LOG", tmp_path / "update.log")
+    assert updater.should_install("9.0.0")
+    updater.record_attempt("9.0.0")
+    assert updater.should_install("9.0.0")            # ikinci deneme serbest
+    updater.record_attempt("9.0.0")
+    assert not updater.should_install("9.0.0")        # iki kez kurulamadı: bekle
+    assert updater.should_install("9.0.1")            # daha yeni sürüm denenir
+    assert updater.finish_update() is None            # hâlâ eski sürümdeyiz
+    updater.record_attempt(updater.__version__)
+    assert updater.finish_update() == updater.__version__
+    assert not (tmp_path / "update_state.json").exists()
+
+
+def test_apply_update_flag_is_handled_before_window(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(updater, "apply_update",
+                        lambda new, app, pid, restart=True: seen.update(
+                            new=new, app=app, pid=pid, restart=restart) or 0)
+    assert desktop_main.main(["CoverQ.exe", "--apply-update", str(tmp_path / "y"),
+                              str(tmp_path / "e"), "123", "--no-restart"]) == 0
+    assert seen == {"new": tmp_path / "y", "app": tmp_path / "e", "pid": 123, "restart": False}
 
 
 def test_python_shim_runs_module_and_script(tmp_path, monkeypatch, capsys):
