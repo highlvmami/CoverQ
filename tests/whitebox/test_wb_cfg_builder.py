@@ -145,8 +145,12 @@ def test_wb_cfg_14_match_case_ve_eslesmeme():
 
 def test_wb_cfg_15_ayni_adli_fonksiyonlar_satirla_ayrilir():
     """Dal: build_cfgs -> ad zaten var (True kolu): anahtar 'ad@L<satır>'."""
-    cfgs = build_cfgs("def f():\n    pass\n\nclass A:\n    def f(self):\n        pass\n")
-    assert set(cfgs) == {"f", "f@L5"}
+    cfgs = build_cfgs("def f():\n    def g():\n        pass\n\n"
+                      "def h():\n    def g():\n        pass\n")
+    assert set(cfgs) == {"f", "h", "g", "g@L6"}
+    # Sınıf metotları Sınıf.metot adıyla ayrılır
+    assert set(build_cfgs("def f():\n    pass\n\nclass A:\n    def f(self):\n        pass\n")) \
+        == {"f", "A.f"}
 
 
 def test_wb_cfg_16_connect_var_olan_kenari_atlar():
