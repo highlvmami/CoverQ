@@ -101,7 +101,7 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 - **Ölçüm.** Seçilen testler `pytest` + `coverage.py` ile ayrı bir süreçte, zaman aşımıyla çalıştırılır.
 - **Mutation testing.** Koda mutmut'taki operatörlerle aynı mantıkta küçük hatalar eklenir (`<` → `<=`, `+` → `-`, `and` → `or`, `85` → `86`, `return x` → `return None` ...). Testlerden en az biri başarısız olursa mutant "öldürülmüş" sayılır; `mutation score = öldürülen / toplam`. Mutmut 3 Windows'ta çalışmadığından CoverQ kendi AST tabanlı motorunu kullanır; tüm mutantlar tek bir alt süreçte çalışır, sonsuz döngüye giren mutantlar "zaman aşımı" olarak kesilir.
 - **Compilation rate.** Python'da derleme, kaynağın bytecode'a çevrilebilmesidir (`py_compile` ile aynı adım). Kaynak ve test dosyalarından derlenebilenlerin oranı raporlanır.
-- **Toplu değerlendirme.** Her örnekte modül düzeyindeki fonksiyonlar (en fazla 5) için RL ile test üretilir, testler tek dosyada birleştirilip ölçülür. Takılan bir girdi ya da mutant (ör. çok büyük sayılarla hesap) yalnızca o öğe için zaman aşımı sayılır; alt süreç bir sonraki öğeden yeniden başlar ve koşu devam eder. Bir örnekteki hata yalnızca o satıra yazılır.
+- **Toplu değerlendirme.** Her örnekte modül fonksiyonları ve sınıf metotları (en fazla 8) için RL ile test üretilir, testler tek dosyada birleştirilip ölçülür. Takılan bir girdi ya da mutant (ör. çok büyük sayılarla hesap) yalnızca o öğe için zaman aşımı sayılır; alt süreç bir sonraki öğeden yeniden başlar ve koşu devam eder. Bir örnekteki hata yalnızca o satıra yazılır.
 
 ### HumanEval sonuçları (164 problem)
 
@@ -124,14 +124,17 @@ TestGenEval örnekleri Django, sympy, scikit-learn, pytest gibi gerçek projeler
 
 | Ölçüm | Değer |
 |---|---|
-| Ölçülen örnek | 55 / 160 (76 ortam uyumsuz, 29'unda modül düzeyinde fonksiyon yok) |
+| Ölçülen örnek | 75 / 160 (84 ortam uyumsuz, 1'inde test edilebilir fonksiyon/metot yok) |
 | Compilation rate (kaynak / üretilen testler) | %100 / %100 |
-| Cover rate (tüm modül) | %34.59 |
-| Mutation score (test üretilen fonksiyonlardaki mutantlar) | %20.67 |
-| Test sayısı: RL / rastgele seçim (aynı kapsam için) | 5.8 / 10.18 |
-| Üretilen testlerin geçme oranı | %99.06 |
+| Cover rate (tüm modül) | %39.08 |
+| Dal kapsamı | %13.45 |
+| Mutation score (test üretilen fonksiyon ve metotlardaki mutantlar) | %17.01 |
+| Test sayısı: RL / rastgele seçim (aynı kapsam için) | 11.95 / 23.36 |
+| Üretilen testlerin geçme oranı | %99.11 |
 
-Cover rate tüm modül üzerinden ölçülür; CoverQ modül düzeyindeki fonksiyonlar için test ürettiğinden sınıf metotları kapsam dışında kalır. Bu yüzden değer HumanEval'den düşüktür.
+**Sınıf desteği.** Modül fonksiyonlarının yanında sınıf metotları için de test üretilir. Örnek metotlarında nesne, `__init__` parametreleri için üretilen aday değerlerle kurulur (`Hesap(3).durum()`); statik ve sınıf metotları sınıf üzerinden çağrılır (`Hesap.faiz(1.5)`). Dunder metotlar, property'ler ve soyut metotlar atlanır; `__init__` her metot testinde zaten çalışır. Örnek başına en fazla 8 hedef seçilir, önce modül fonksiyonları gelir. Bu sayede yalnızca sınıf içeren dosyalar da ölçülür: Lite'ta ölçülen örnek 55'ten 75'e, cover rate %34.59'dan %39.08'e çıktı. Mutation score biraz düştü (%20.67 → %17.01), çünkü artık metotların ve kurucuların mutantları da sayılıyor ve tahmin edilen kurucu argümanlarıyla kurulan nesnelerde bazı dallara ulaşılamıyor. Ortam uyumsuz sayısı arttı, çünkü önceden "fonksiyon yok" diye atlanan dosyaların bir kısmı güncel kütüphanelerle içe aktarılamıyor.
+
+Cover rate tüm modül üzerinden ölçülür; gerçek projelerin sınıfları dış bağımlılıklarla (veritabanı, yapılandırma, başka nesneler) kurulduğundan kapsam HumanEval'den düşüktür.
 
 ### TestGenEval ana deney sonuçları (300 örnek)
 
@@ -143,17 +146,17 @@ python -m batch TestGenEval --sample 300 --exclude TestGenEvalLite --workers 8 -
 
 | Ölçüm | Değer |
 |---|---|
-| Ölçülen örnek | 94 / 300 (145 ortam uyumsuz, 59'unda modül düzeyinde fonksiyon yok, 2'sinde test üretilemedi) |
+| Ölçülen örnek | 125 / 300 (170 ortam uyumsuz, 1'inde test edilebilir fonksiyon/metot yok, 4'ünde test üretilemedi) |
 | Compilation rate (kaynak / üretilen testler) | %100 / %100 |
-| Cover rate (tüm modül) | %30.89 |
-| Dal kapsamı | %8.88 |
-| Mutation score (test üretilen fonksiyonlardaki mutantlar) | %24.22 |
-| Test sayısı: RL / rastgele seçim (aynı kapsam için) | 6.23 / 10.91 |
-| Üretilen testlerin geçme oranı | %97.1 |
+| Cover rate (tüm modül) | %37.21 |
+| Dal kapsamı | %13.11 |
+| Mutation score (test üretilen fonksiyon ve metotlardaki mutantlar) | %17.21 |
+| Test sayısı: RL / rastgele seçim (aynı kapsam için) | 12.9 / 25.31 |
+| Üretilen testlerin geçme oranı | %97.76 |
 
-RL ajanı aynı kapsama rastgele seçimden yaklaşık %43 daha az testle ulaşıyor; bu oran Lite (5.8 / 10.18) ve HumanEval (2.41 / 3.69) sonuçlarıyla tutarlı.
+RL ajanı aynı kapsama rastgele seçimden yaklaşık %49 daha az testle ulaşıyor; bu oran Lite (11.95 / 23.36) ve HumanEval (2.41 / 3.69) sonuçlarıyla tutarlı. Sınıf desteğinden önce aynı 300 örnekte 94 örnek ölçülebiliyordu (cover rate %30.89, dal kapsamı %8.88, mutation score %24.22).
 
-**Doğrulama: TestGenEval'in tamamı (1210 örnek).** Örneklemin temsil gücünü kontrol etmek için tüm set de koşuldu (`python -m batch TestGenEval --workers 8 --episodes 100 --out reports/testgeneval_full`). 369 örnek ölçüldü (592 ortam uyumsuz, 244'ünde modül düzeyinde fonksiyon yok, 5'inde test üretilemedi). Cover rate %32.43, dal kapsamı %9.94, mutation score %24.57, compilation rate %100, testlerin geçme oranı %98.4; RL 6.29, rastgele seçim 12.0 testle aynı kapsama ulaşıyor. Değerler 300 örneklik ana deneyle örtüşüyor.
+**Doğrulama: TestGenEval'in tamamı (1210 örnek).** Örneklemin temsil gücünü kontrol etmek için tüm set de koşuldu (`python -m batch TestGenEval --workers 8 --episodes 100 --out reports/testgeneval_full`). 505 örnek ölçüldü (685 ortam uyumsuz, 11'inde test edilebilir fonksiyon/metot yok, 9'unda test üretilemedi); sınıf desteğinden önce bu sayı 369'du. Cover rate %37.64, dal kapsamı %13.47, mutation score %17.22, compilation rate %100, testlerin geçme oranı %98.67; RL 12.68, rastgele seçim 26.2 testle aynı kapsama ulaşıyor. Değerler 300 örneklik ana deneyle örtüşüyor.
 
 ## Mimari
 
