@@ -1,7 +1,7 @@
 """Kurulum sihirbazının arayüzden bağımsız işleri.
 
-GitHub'daki son sürümü bulur, ``CoverQ-windows.zip`` paketini indirir, dosyaları tek
-tek kurulum klasörüne açar (her dosya için geri çağırım yapılır, sihirbaz bunu listeler),
+GitHub'daki son sürümü bulur, Windows paketini (``CoverQ-windows.tar.xz``, yoksa
+``.zip``) indirir, SHA-256 özetiyle doğrular, dosyaları tek tek kurulum klasörüne açar (her dosya için geri çağırım yapılır, sihirbaz bunu listeler),
 kısayolları ve Windows "Uygulamalar" kaydını oluşturur.
 """
 from __future__ import annotations
@@ -14,14 +14,13 @@ import sys
 import threading
 import time
 import urllib.request
-import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
 
+from core import package_archive as pkg
 from core.version import REPOSITORY
 
 API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
-ASSET_SUFFIX = "windows.zip"
 APP_NAME = "CoverQ"
 EXE_NAME = "CoverQ.exe"
 MANIFEST = "kurulum.json"
@@ -39,8 +38,7 @@ KINDS = [  # (uzantılar, tür adı) - ilk eşleşen kazanır
 ]
 
 
-class Cancelled(Exception):
-    """Kullanıcı kurulumu iptal etti."""
+Cancelled = pkg.Cancelled
 
 
 @dataclass
@@ -50,6 +48,7 @@ class ReleaseInfo:
     size: int
     published: str = ""
     notes: str = ""
+    sha256: str = ""
 
 
 @dataclass
@@ -162,14 +161,13 @@ def latest_release(timeout: float = 10.0) -> ReleaseInfo:
 
 
 def parse_release(data: dict) -> ReleaseInfo:
-    asset = next((a for a in data.get("assets", [])
-                  if str(a.get("name", "")).endswith(ASSET_SUFFIX)), None)
+    asset = pkg.pick_asset(data.get("assets", []))
     if asset is None:
         raise RuntimeError("Son sürümde Windows paketi bulunamadı.")
     return ReleaseInfo(version=str(data.get("tag_name", "")).lstrip("vV"),
-                       url=asset["browser_download_url"], size=int(asset.get("size") or 0),
+                       url=asset.url, size=asset.size,
                        published=str(data.get("published_at", ""))[:10],
-                       notes=data.get("body") or "")
+                       notes=data.get("body") or "", sha256=asset.sha256)
 
 
 def download(url: str, target: Path, on_progress=None,
@@ -200,38 +198,18 @@ def download(url: str, target: Path, on_progress=None,
 # ---------------------------------------------------------------------------
 # Dosyaları açma
 # ---------------------------------------------------------------------------
-def _members(zf: zipfile.ZipFile) -> tuple[list[zipfile.ZipInfo], str]:
-    """Dosya üyeleri ve ortak üst klasör öneki (``CoverQ/``)."""
-    files = [m for m in zf.infolist() if not m.is_dir()]
-    exe = next((m.filename for m in files if PurePosixPath(m.filename).name == EXE_NAME), None)
-    if exe is None:
-        raise RuntimeError(f"Pakette {EXE_NAME} bulunamadı.")
-    parent = str(PurePosixPath(exe).parent)
-    prefix = "" if parent == "." else parent + "/"
-    return [m for m in files if m.filename.startswith(prefix)], prefix
-
-
 def extract(archive: Path, target: Path, on_file=None,
             cancel: threading.Event | None = None) -> list[FileEntry]:
-    """Zip'i dosya dosya ``target`` klasörüne açar; her dosyada ``on_file(entry, i, n)``."""
+    """Paketi dosya dosya ``target`` klasörüne açar; her dosyada ``on_file(entry, i, n)``."""
     entries: list[FileEntry] = []
-    root = target.resolve()
-    with zipfile.ZipFile(archive) as zf:
-        members, prefix = _members(zf)
-        for i, member in enumerate(members, 1):
-            if cancel is not None and cancel.is_set():
-                raise Cancelled()
-            rel = member.filename[len(prefix):]
-            dest = (root / rel).resolve()
-            if root not in dest.parents:
-                raise RuntimeError(f"Geçersiz dosya yolu: {member.filename}")
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(member) as src, open(dest, "wb") as out:
-                shutil.copyfileobj(src, out, 1 << 20)
-            entry = FileEntry(rel, member.file_size, member.compress_size, file_kind(rel))
-            entries.append(entry)
-            if on_file:
-                on_file(entry, i, len(members))
+
+    def each(member: pkg.Member, i: int, n: int) -> None:
+        entry = FileEntry(member.path, member.size, member.compressed, file_kind(member.path))
+        entries.append(entry)
+        if on_file:
+            on_file(entry, i, n)
+
+    pkg.extract(archive, target, each, cancel)
     return entries
 
 
@@ -341,12 +319,15 @@ def install(release: ReleaseInfo, target: Path, work: Path, on_progress=None, on
     """İndir + aç. Kısayollar için ardından ``finalize`` çağrılır."""
     report = InstallReport(release.version, str(target))
     work.mkdir(parents=True, exist_ok=True)
-    archive = work / "CoverQ-windows.zip"
+    archive = work / pkg.archive_name(release.url)
     try:
         if on_phase:
             on_phase("download")
         t0 = time.monotonic()
         report.downloaded = download(release.url, archive, on_progress, cancel, release.size)
+        if on_phase:
+            on_phase("verify")
+        pkg.verify(archive, release.sha256)
         report.download_seconds = time.monotonic() - t0
         if on_phase:
             on_phase("extract")

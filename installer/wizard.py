@@ -411,6 +411,10 @@ class Wizard:
         threading.Thread(target=self._fetch_release, daemon=True).start()
 
     def _on_phase(self, phase: str) -> None:
+        if phase == "verify":
+            self.status.configure(text="İndirilen paket doğrulanıyor (SHA-256)...")
+            self.substatus.configure(text="")
+            return
         order = ["download", "extract", "finish"]
         for key, lab in self.phase_labels.items():
             text = lab.cget("text")[3:]
@@ -456,7 +460,8 @@ class Wizard:
         tag = ("odd",) if len(self.tree.get_children()) % 2 else ()
         self.tree.insert("", "end", values=(e.name, e.folder or "(kök)", e.kind,
                                             core.human_size(e.size),
-                                            core.human_size(e.compressed)), tags=tag)
+                                            core.human_size(e.compressed)
+                                            if e.compressed else "—"), tags=tag)
 
     def _matches(self, e: core.FileEntry) -> bool:
         q = self.filter_text.get().strip().lower()

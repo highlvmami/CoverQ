@@ -1,7 +1,10 @@
 name: Masaüstü sürümü
 
 # core/version.py içindeki sürüm main dalında değiştiğinde Windows uygulaması derlenir,
-# test edilir ve GitHub Releases'e (etiket v<sürüm>) CoverQ-windows.zip olarak yüklenir.
+# test edilir ve GitHub Releases'e (etiket v<sürüm>) yüklenir:
+#   CoverQ-Setup.exe       küçük kurulum sihirbazı; paketi internetten indirir
+#   CoverQ-windows.tar.xz  sihirbazın ve otomatik güncellemenin indirdiği sıkı paket
+#   CoverQ-windows.zip     elle kurulum ve v1.1.3 ve öncesinin güncelleyicisi için
 # Uygulama açılışta bu sürümü görüp kendini günceller.
 on:
   push:
@@ -57,6 +60,7 @@ jobs:
           exe="$GITHUB_WORKSPACE/dist/CoverQ/CoverQ.exe"
           "$exe" -m pytest --version
           "$exe" -c "from batch.overview import analyze_sample; from core.datasets import get_humaneval; a = analyze_sample(get_humaneval(0), episodes=30); assert a.score == 100, [(s.name, s.status, s.detail) for s in a.steps]"
+          "$exe" -c "import pyarrow as pa, pyarrow.parquet as pq, pandas as pd; pq.write_table(pa.table({'a': [1, 2]}), 'dene.parquet'); assert pd.read_parquet('dene.parquet').a.sum() == 3; import streamlit.web.bootstrap, PIL.Image, matplotlib.pyplot, altair; print('kutuphaneler tamam')"
 
       - name: Güncellemeyi dene (Türkçe karakterli klasörde kopyala ve yeniden başlat)
         shell: pwsh
@@ -75,8 +79,22 @@ jobs:
           if (-not $old.HasExited) { throw "Eski süreç kapanmadan kopyalandı" }
           & (Join-Path $app "CoverQ.exe") -c "from core.version import __version__; print('kurulan', __version__)" | Out-Host
 
+      - name: Sıkı paket (tar.xz)
+        run: python -m core.package_archive dist/CoverQ CoverQ-windows.tar.xz
+
       - name: Kurulum sihirbazı
         run: pyinstaller Setup.spec --noconfirm
+
+      - name: Kurulum sihirbazını dene (tar.xz'i Türkçe karakterli klasöre kurar)
+        shell: pwsh
+        run: |
+          $hedef = Join-Path $env:RUNNER_TEMP "Kurulum Oruçoğlu\CoverQ"
+          $sonuc = Join-Path $env:RUNNER_TEMP "kurulum-sonuc.txt"
+          $p = Start-Process dist/CoverQ-Setup.exe -ArgumentList "--self-test",(Resolve-Path CoverQ-windows.tar.xz).Path,"`"$hedef`"","`"$sonuc`"" -PassThru -Wait
+          Get-Content $sonuc
+          if ($p.ExitCode -ne 0) { throw "Kurulum sihirbazı denemesi başarısız" }
+          & (Join-Path $hedef "CoverQ.exe") -c "from core.version import __version__; print('kurulan', __version__)" | Out-Host
+          Get-Item dist/CoverQ-Setup.exe, CoverQ-windows.tar.xz | Format-Table Name, Length
 
       - name: Zip
         shell: pwsh
@@ -87,6 +105,7 @@ jobs:
           name: CoverQ-windows
           path: |
             CoverQ-windows.zip
+            CoverQ-windows.tar.xz
             dist/CoverQ-Setup.exe
 
       - name: Sürümü yayınla
@@ -95,7 +114,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.version.outputs.tag }}" CoverQ-windows.zip dist/CoverQ-Setup.exe \
+          gh release create "${{ steps.version.outputs.tag }}" CoverQ-windows.tar.xz CoverQ-windows.zip dist/CoverQ-Setup.exe \
             --target "$GITHUB_SHA" \
             --title "CoverQ ${{ steps.version.outputs.tag }}" \
-            --notes "Windows masaüstü uygulaması. Önerilen: CoverQ-Setup.exe kurulum sihirbazını indirip çalıştırın; en güncel sürümü indirip kurar ve kısayolları oluşturur. Alternatif: CoverQ-windows.zip dosyasını açıp CoverQ.exe'yi çalıştırın. Kurulu uygulamalar açılışta bu sürüme kendiliğinden güncellenir."
+            --notes "Windows masaüstü uygulaması. Önerilen: CoverQ-Setup.exe kurulum sihirbazını indirip çalıştırın; en güncel sürümü (CoverQ-windows.tar.xz) internetten indirip doğrular, kurar ve kısayolları oluşturur. Alternatif: CoverQ-windows.zip dosyasını açıp CoverQ.exe'yi çalıştırın. Kurulu uygulamalar açılışta bu sürüme kendiliğinden güncellenir."

@@ -55,7 +55,7 @@ def test_install_downloads_extracts_and_lists_every_file(tmp_path):
                           on_progress=lambda d, t, s: progress.append((d, t)),
                           on_file=lambda e, i, n: seen.append((e.path, i, n)),
                           on_phase=phases.append)
-    assert phases == ["download", "extract"]
+    assert phases == ["download", "verify", "extract"]
     assert progress[-1] == (archive.stat().st_size, archive.stat().st_size)
     assert (target / "CoverQ.exe").read_bytes() == PACKAGE["CoverQ/CoverQ.exe"]
     assert (target / "_internal/ui/app.py").exists()

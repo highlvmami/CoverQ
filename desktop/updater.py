@@ -3,8 +3,8 @@
 Açılışta ``releases/latest`` sorgulanır. Yayınlanan sürüm (ör. ``v1.2.0``) çalışan
 sürümden yeniyse:
 
-* **Masaüstü uygulaması (.exe):** ``CoverQ-windows.zip`` indirilip geçici klasöre
-  açılır. Yeni sürümün ``CoverQ.exe``'si ``--apply-update`` ile başlatılır; eski uygulama
+* **Masaüstü uygulaması (.exe):** ``CoverQ-windows.tar.xz`` (yoksa ``.zip``) indirilir,
+  SHA-256 özetiyle doğrulanır ve geçici klasöre açılır. Yeni sürümün ``CoverQ.exe``'si ``--apply-update`` ile başlatılır; eski uygulama
   kapanınca dosyaları kurulum klasörüne kopyalar ve uygulamayı yeniden açar. Her adım
   ``~/CoverQ/logs/update.log`` dosyasına yazılır.
 * **Kaynak koddan çalışırken:** ``git pull`` ve ``pip install -r requirements.txt``.
@@ -21,14 +21,13 @@ import sys
 import tempfile
 import time
 import urllib.request
-import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from core import package_archive as pkg
 from core.version import REPOSITORY, __version__
 
 API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
-ASSET_SUFFIX = "windows.zip"
 FROZEN = bool(getattr(sys, "frozen", False))
 SOURCE_ROOT = Path(__file__).resolve().parent.parent
 
@@ -38,6 +37,7 @@ class Release:
     version: str
     asset_url: str | None
     notes: str = ""
+    sha256: str = ""
 
 
 def parse_version(text: str) -> tuple[int, ...]:
@@ -65,9 +65,9 @@ def latest_release(timeout: float = 4.0, url: str = API) -> Release | None:
     tag = data.get("tag_name") or ""
     if not tag:
         return None
-    asset = next((a.get("browser_download_url") for a in data.get("assets", [])
-                  if str(a.get("name", "")).endswith(ASSET_SUFFIX)), None)
-    return Release(tag.lstrip("vV"), asset, data.get("body") or "")
+    asset = pkg.pick_asset(data.get("assets", []))
+    return Release(tag.lstrip("vV"), asset.url if asset else None, data.get("body") or "",
+                   asset.sha256 if asset else "")
 
 
 def release_for(version: str, timeout: float = 4.0) -> Release | None:
@@ -120,20 +120,23 @@ def download(url: str, target: Path, progress=None) -> None:
 
 
 def prepare_frozen_update(release: Release, progress=None) -> Path:
-    """Zip'i indirip açar; yeni dosyaların bulunduğu klasörü döndürür."""
+    """Paketi indirir, doğrular ve açar; yeni dosyaların bulunduğu klasörü döndürür."""
     if not release.asset_url:
         raise RuntimeError("Sürümde Windows paketi yok.")
     work = Path(tempfile.mkdtemp(prefix="coverq_update_"))
-    archive = work / "CoverQ.zip"
+    archive = work / pkg.archive_name(release.asset_url)
     download(release.asset_url, archive, progress)
     if progress:
+        progress("Paket doğrulanıyor...")
+    pkg.verify(archive, release.sha256)
+    if progress:
         progress("Dosyalar açılıyor...")
-    with zipfile.ZipFile(archive) as zf:
-        zf.extractall(work / "new")
-    exe = next((work / "new").rglob("CoverQ.exe"), None)
-    if exe is None:
+    new_dir = work / "new"
+    pkg.extract(archive, new_dir)
+    archive.unlink(missing_ok=True)
+    if not (new_dir / "CoverQ.exe").exists():
         raise RuntimeError("Pakette CoverQ.exe bulunamadı.")
-    return exe.parent
+    return new_dir
 
 
 # ---------------------------------------------------------------------------
