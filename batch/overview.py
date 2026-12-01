@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from batch.datasets import absolutize_imports, sample_tests
 from batch.evaluate import _function_lines, _module_name, _target_functions
 from core.config import Config
+from core.export import merge_test_files
 from core.datasets import CodeSample
 from core.i18n import tr
 from core.runner import RunResult, run_tests
@@ -211,7 +212,7 @@ def analyze_sample(sample: CodeSample, episodes: int | None = None,
     else:
         finish(s, t0, "tamam", tr("{f} fonksiyon · {t} test (rastgele seçim {r} test)",
                                   f=len(tested), t=out.tests, r=out.random_tests))
-    out.test_code = "\n\n".join(parts)
+    out.test_code = merge_test_files(parts) if parts else ""
 
     # 4. Cover rate
     s, t0 = step(3)

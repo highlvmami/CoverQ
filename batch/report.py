@@ -13,6 +13,33 @@ from batch.evaluate import SampleResult
 from core.config import Config
 from core.i18n import language, tr
 
+CSS = """:root{--bg:#F6F7FB;--card:#fff;--text:#1B1F2A;--muted:#5B6272;--line:#E3E6EE;--track:#E8EBF3}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",system-ui,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:28px 20px 48px;display:flex;flex-direction:column;gap:18px}
+h1{margin:0;font-size:28px;letter-spacing:-.4px} h2{margin:0 0 14px;font-size:16px}
+.muted{color:var(--muted);font-size:14px} .badge{display:inline-block;background:#EEF1FD;color:#2B44A8;
+font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;margin-left:8px;vertical-align:middle}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.card,section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card{display:flex;flex-direction:column;gap:10px} .label{font-size:13px;color:var(--muted);font-weight:500}
+.kpi{display:flex;align-items:baseline;gap:8px} .big{font-size:30px;font-weight:600} .sub{font-size:13px;color:var(--muted)}
+.track{background:var(--track);border-radius:6px;width:100%}
+.donut{display:flex;align-items:center;gap:20px;flex-wrap:wrap} .legends{display:flex;flex-direction:column;gap:8px;font-size:14px}
+.legend{display:flex;align-items:center;gap:8px} .legend span{width:12px;height:12px;border-radius:3px;display:inline-block}
+.hrow{display:grid;grid-template-columns:80px 1fr 48px;gap:10px;align-items:center;font-size:14px;margin:8px 0} .hrow b{text-align:right}
+table{width:100%;border-collapse:collapse;font-size:13px} th{text-align:left;color:var(--muted);font-weight:600;padding:8px 6px;border-bottom:1px solid var(--line)}
+td{padding:8px 6px;border-top:1px solid var(--line)} .mono{font-family:ui-monospace,Consolas,monospace}
+.cell{display:flex;align-items:center;gap:8px} .cell span{width:40px;text-align:right}
+.scroll{overflow-x:auto}
+.print{position:fixed;right:18px;top:18px;background:#3B5BDB;color:#fff;border:0;border-radius:8px;
+padding:8px 14px;font:600 13px Inter,"Segoe UI",sans-serif;cursor:pointer}
+.interp p{margin:0 0 10px;line-height:1.55;font-size:14px}
+pre.code{background:#F6F7FB;border:1px solid var(--line);border-radius:10px;padding:12px;overflow-x:auto;font-size:12px}
+@media print{body{background:#fff}.print{display:none}main{padding:0;max-width:none}
+section,.card{break-inside:avoid;border-color:#ccc}.scroll{overflow:visible}@page{size:A4;margin:14mm}}
+"""
+
 ACCENT = "#3B5BDB"
 WARN = "#E8590C"
 GREY = "#8C93A3"
@@ -90,6 +117,45 @@ def save_report(results: list[SampleResult], out_dir: str | Path | None = None) 
     paths["json"].write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     paths["html"].write_text(render_html(summary, df), encoding="utf-8")
     return {k: str(v) for k, v in paths.items()}
+
+
+def markdown_bold(text: str) -> str:
+    """**kalın** işaretli metni güvenli HTML'e çevirir."""
+    import re
+    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(str(text)))
+
+
+def interpret_batch(s: dict) -> list[tuple[str, str]]:
+    """Toplu sonuçların paragraf halinde yorumu (başlık, metin)."""
+    if not s.get("samples"):
+        return []
+    out = [(tr("Genel değerlendirme"),
+            tr("{n} örneğin {ok} tanesi sorunsuz ölçüldü. Ortalama cover rate **%{c}**, dal "
+               "kapsamı **%{b}**, mutation score **%{m}**.", n=s["samples"], ok=s["ok"],
+               c=f'{s["cover_rate"]:.1f}', b=f'{s["branch_rate"]:.1f}',
+               m=f'{s["mutation_score"]:.1f}'))]
+    rl, rnd = s["rl_tests_avg"], s["random_tests_avg"]
+    if rl and rnd:
+        gain = 100 * (rnd - rl) / rnd
+        out.append((tr("RL ve rastgele seçim"),
+                    tr("Q-learning ajanı aynı kapsama fonksiyon başına ortalama **{rl}** testle "
+                       "ulaşırken rastgele seçim **{rnd}** test gerektiriyor; ajan **%{g}** daha "
+                       "az testle aynı sonucu veriyor.", rl=rl, rnd=rnd, g=f"{gain:.0f}")
+                    if rl < rnd else
+                    tr("Rastgele seçim de benzer sayıda testle ({rnd}) aynı kapsama ulaşıyor; "
+                       "bu veri setinde girdi seçimi zor değil.", rnd=rnd)))
+    gap = s["cover_rate"] - s["mutation_score"]
+    out.append((tr("Kapsam ve mutation score"),
+                tr("Kapsam ile mutation score arasındaki fark **{g} puan**. Kapsam satırların "
+                   "çalıştığını, mutation score ise testlerin sonucu gerçekten denetlediğini "
+                   "gösterir; fark büyükse testler çalışıyor ama hataları yakalamakta zayıf.",
+                   g=f"{gap:.1f}")))
+    failed = s["samples"] - s["ok"]
+    if failed:
+        out.append((tr("Ölçülemeyen örnekler"),
+                    tr("{n} örnek ölçülemedi (derleme hatası, fonksiyon yok ya da içe aktarma "
+                       "hatası). Ayrıntı tablodaki Hata sütununda.", n=failed)))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -171,31 +237,15 @@ def render_html(summary: dict, df: pd.DataFrame) -> str:
     table = df[cols].rename(columns=_columns()).to_html(index=False, classes="full",
                                                           na_rep="-", border=0, escape=True)
     own = f'%{s["own_cover_rate"]}' if s.get("own_cover_rate") is not None else "-"
+    interp = "".join(f"<p><b>{html.escape(t)}.</b> {markdown_bold(x)}</p>"
+                     for t, x in interpret_batch(s))
 
     return f"""<!doctype html>
 <html lang="{language()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{tr("CoverQ raporu")} · {html.escape(s["dataset"])}</title>
 <style>
-:root{{--bg:#F6F7FB;--card:#fff;--text:#1B1F2A;--muted:#5B6272;--line:#E3E6EE;--track:#E8EBF3}}
-body{{margin:0;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",system-ui,sans-serif}}
-main{{max-width:1200px;margin:0 auto;padding:28px 20px 48px;display:flex;flex-direction:column;gap:18px}}
-h1{{margin:0;font-size:28px;letter-spacing:-.4px}} h2{{margin:0 0 14px;font-size:16px}}
-.muted{{color:var(--muted);font-size:14px}} .badge{{display:inline-block;background:#EEF1FD;color:#2B44A8;
-font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;margin-left:8px;vertical-align:middle}}
-.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}}
-.grid3{{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}}
-.card,section{{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}}
-.card{{display:flex;flex-direction:column;gap:10px}} .label{{font-size:13px;color:var(--muted);font-weight:500}}
-.kpi{{display:flex;align-items:baseline;gap:8px}} .big{{font-size:30px;font-weight:600}} .sub{{font-size:13px;color:var(--muted)}}
-.track{{background:var(--track);border-radius:6px;width:100%}}
-.donut{{display:flex;align-items:center;gap:20px;flex-wrap:wrap}} .legends{{display:flex;flex-direction:column;gap:8px;font-size:14px}}
-.legend{{display:flex;align-items:center;gap:8px}} .legend span{{width:12px;height:12px;border-radius:3px;display:inline-block}}
-.hrow{{display:grid;grid-template-columns:80px 1fr 48px;gap:10px;align-items:center;font-size:14px;margin:8px 0}} .hrow b{{text-align:right}}
-table{{width:100%;border-collapse:collapse;font-size:13px}} th{{text-align:left;color:var(--muted);font-weight:600;padding:8px 6px;border-bottom:1px solid var(--line)}}
-td{{padding:8px 6px;border-top:1px solid var(--line)}} .mono{{font-family:ui-monospace,Consolas,monospace}}
-.cell{{display:flex;align-items:center;gap:8px}} .cell span{{width:40px;text-align:right}}
-.scroll{{overflow-x:auto}}
-</style></head><body><main>
+{CSS}</style></head><body><main>
+<button class="print" onclick="window.print()">{tr("Yazdır / PDF")}</button>
 <div><h1>{html.escape(s["dataset"])}<span class="badge">{html.escape(tr(s["role"]))}</span></h1>
 <p class="muted">{tr("CoverQ toplu değerlendirme raporu · {n} örnek · {d} sn işlem süresi", n=s["samples"], d=s["duration"])} ·
 {datetime.now().strftime("%d.%m.%Y %H:%M")}</p></div>
@@ -212,6 +262,7 @@ td{{padding:8px 6px;border-top:1px solid var(--line)}} .mono{{font-family:ui-mon
 <section><h2>{tr("Fonksiyon başına test sayısı (aynı kapsam)")}</h2>{compare}
 <p class="muted">{tr("Kendi testleriyle cover rate: {v}", v=own)}</p></section>
 </div>
+<section class="interp"><h2>{tr("Sonuçların yorumu")}</h2>{interp}</section>
 <section><h2>{tr("En düşük kapsamlı örnekler")}</h2><div class="scroll"><table>
 <thead><tr><th>{tr("Örnek")}</th><th>{tr("Maks. CC")}</th><th>RL test</th><th style="width:28%">Cover rate</th><th style="width:28%">Mutation score</th></tr></thead>
 <tbody>{worst_rows}</tbody></table></div></section>

@@ -100,7 +100,9 @@ def test_every_ui_text_has_english_translation():
     root = Path(__file__).resolve().parent.parent
     missing = []
     for name in ["ui/app.py", "ui/settings_panel.py", "ui/theme.py", "batch/overview.py",
-                 "batch/report.py", "batch/interpret.py", "core/syntax_help.py"]:
+                 "batch/report.py", "batch/interpret.py", "core/syntax_help.py",
+                 "batch/sample_report.py", "core/export.py", "core/history.py",
+                 "evaluation/suggest.py"]:
         for node in ast.walk(ast.parse((root / name).read_text(encoding="utf-8"))):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                     and node.func.id in ("T", "tr") and node.args
@@ -110,6 +112,10 @@ def test_every_ui_text_has_english_translation():
     from core.syntax_help import _LINE_HINTS, _RULES
     missing += [t for rule in _RULES for t in rule[1:] if t not in EN]
     missing += [hint for _, hint in _LINE_HINTS if hint not in EN]
+    from core.history import KIND_TEXT, METRICS
+    from evaluation.suggest import HINTS
+    missing += [t for t in [*KIND_TEXT.values(), *HINTS.values(), "Geçmiş"] if t not in EN]
+    missing += [label for rows in METRICS.values() for _, label, _ in rows if label not in EN]
     assert not missing
 
 

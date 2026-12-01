@@ -35,7 +35,10 @@ from batch.evaluate import evaluate_dataset  # noqa: E402
 from batch.interpret import interpret  # noqa: E402
 from batch.overview import SCORE_TEXT, SCORE_WEIGHTS, FullAnalysis, analyze_sample  # noqa: E402
 from batch.report import COLUMN_TEXT, render_html, save_report, summarize, to_frame  # noqa: E402
-from core import settings  # noqa: E402
+from core import history, settings  # noqa: E402
+from core.export import export_bundle, export_test_file, merge_test_files  # noqa: E402
+from batch.sample_report import render_analysis_html, render_analysis_pdf, render_batch_pdf  # noqa: E402
+from evaluation.suggest import suggest_tests, suggestion_tests  # noqa: E402
 from core.config import Config  # noqa: E402
 from core.i18n import tr as T  # noqa: E402
 from core.syntax_help import explain  # noqa: E402
@@ -389,8 +392,15 @@ def _rl_tab(sample: CodeSample) -> None:
     } for r in run.selected]), hide_index=True, width="stretch")
     with st.expander(T("Üretilen pytest dosyası"), expanded=True):
         st.code(run.test_code, language="python")
-    st.download_button(T("pytest dosyasını indir"), run.test_code,
-                       file_name=f"test_{run.func_name.replace('.', '_')}.py", mime="text/x-python")
+    mod = module.removesuffix(".py")
+    d1, d2 = st.columns(2)
+    d1.download_button(T("pytest dosyasını indir"),
+                       export_test_file(run.test_code, sample.task_id, mod),
+                       file_name=f"test_{mod}.py", mime="text/x-python", width="stretch")
+    d2.download_button(T("Kod + testler (.zip)"),
+                       export_bundle(sample.source, run.test_code, sample.task_id, mod),
+                       file_name=f"coverq_{mod}.zip", mime="application/zip", width="stretch",
+                       help=T("Kaynak kod, test dosyası ve çalıştırma talimatı tek pakette"))
 
 
 def _donut(values: list[float], colors: list[str], center: str, sub: str):
@@ -480,6 +490,55 @@ def _mutation_tab(sample: CodeSample) -> None:
     if report.survived:
         st.caption(T("Hayatta kalan mutantlar, testlerin fark etmediği değişikliklerdir. "
                      "Bu satırlar için yeni test girdileri eklemek mutation score'u artırır."))
+        _suggestions(sample, report, test_code, "mut")
+
+
+def _suggestions(sample: CodeSample, report, test_code: str, key: str) -> None:
+    """Hayatta kalan mutantlar için "şu teste şunu ekle" önerileri."""
+    st.subheader(T("Test önerileri"))
+    skey = f"sugg_{key}"
+    ident = (sample.task_id, sample.source, test_code, report.total, report.survived)
+    saved = st.session_state.get(skey)
+    if not saved or saved[0] != ident:
+        if st.button(T("Hayatta kalan mutantlar için test öner"), key=f"{skey}_btn",
+                     help=T("Aday girdiler hem orijinal kodda hem mutantta çalıştırılır; sonucu "
+                            "değiştiren girdi, mutantı öldüren testtir.")):
+            with st.spinner(T("Aday girdiler mutantlarda deneniyor...")):
+                st.session_state[skey] = (ident, suggest_tests(sample.source, report), None)
+            st.rerun()
+        return
+    _, sugg, rerun = saved
+    found = [s for s in sugg if s.found]
+    st.caption(T("{f} / {n} hayatta kalan mutant için öldüren test bulundu ({t} test).",
+                 f=len(found), n=len(sugg), t=len({s.test_name for s in found})))
+    st.dataframe(pd.DataFrame([{
+        "#": s.mutant.id, T("Satır"): s.mutant.lineno,
+        T("Değişiklik"): f"{s.mutant.operator}: {s.mutant.description}",
+        T("Şu testi ekle"): f"assert {s.call} == {s.expected}" if s.found else "-",
+        T("Açıklama"): s.hint} for s in sugg]), hide_index=True, width="stretch")
+    module = _module_name(sample).removesuffix(".py")
+    extra = suggestion_tests(sugg, module)
+    if not extra:
+        return
+    with st.expander(T("Önerilen testler (pytest)")):
+        st.code(extra, language="python")
+    merged = merge_test_files([test_code, extra])
+    c1, c2 = st.columns(2)
+    c1.download_button(T("Önerilerle birlikte test dosyası (.py)"),
+                       export_test_file(merged, sample.task_id, module),
+                       f"test_{module}.py", "text/x-python", key=f"{skey}_dl", width="stretch")
+    if c2.button(T("Önerileri ekleyip mutation score'u yeniden ölç"), key=f"{skey}_re",
+                 width="stretch"):
+        with st.spinner(T("Mutantlar üretiliyor ve testler çalıştırılıyor...")):
+            new = run_mutation(sample.source, merged, module=module)
+        st.session_state[skey] = (ident, sugg, new)
+        rerun = new
+    if rerun is not None:
+        if rerun.error:
+            st.error(rerun.error)
+        else:
+            st.success(T("Önerilen testlerle mutation score %{a} → %{b}",
+                         a=f"{100 * report.score:.0f}", b=f"{100 * rerun.score:.0f}"))
 
 
 def _upload_dataset(upload, limit: int) -> list[CodeSample]:
@@ -546,6 +605,9 @@ def _batch_tab() -> None:
         bar.empty()
         st.session_state["batch_results"] = results
         st.session_state["batch_paths"] = save_report(results)
+        summary = summarize(results)
+        history.record(history.KIND_BATCH, info.name, summary,
+                       settings={"episodes": episodes, "mutation": with_mutation})
 
     results = st.session_state.get("batch_results")
     if not results:
@@ -589,7 +651,11 @@ def _batch_tab() -> None:
 
     columns = {k: T(v) for k, v in COLUMN_TEXT.items()}
     st.dataframe(df.rename(columns=columns), width="stretch", hide_index=True)
-    d1, d2, d3 = st.columns(3)
+    d1, d2, d4, d3 = st.columns(4)
+    d4.download_button(T("Rapor (PDF)"),
+                       _cached("pdf_batch", id(results), lambda: render_batch_pdf(summary, df)),
+                       "rapor.pdf",
+                       "application/pdf")
     d1.download_button(T("Örnekler (CSV)"), df.rename(columns=columns)
                        .to_csv(index=False).encode("utf-8-sig"), "ornekler.csv", "text/csv")
     d2.download_button(T("Rapor (HTML)"), render_html(summary, df).encode("utf-8"),
@@ -597,6 +663,95 @@ def _batch_tab() -> None:
     paths = st.session_state.get("batch_paths")
     if paths:
         d3.caption(T("Kaydedildi: {path}", path=Path(paths['html']).parent))
+
+
+def _cached(key: str, ident, build):
+    """Pahalı çıktıyı (PDF) aynı sonuç için bir kez üretir."""
+    saved = st.session_state.get(key)
+    if not saved or saved[0] != ident:
+        saved = (ident, build())
+        st.session_state[key] = saved
+    return saved[1]
+
+
+def _history_tab(sample: CodeSample | None) -> None:
+    """Önceki koşular: skor trendi, karşılaştırma ve kayıt yönetimi."""
+    entries = history.load()
+    st.subheader(T("Analiz geçmişi"))
+    if not history.enabled():
+        st.caption(T("Geçmiş kaydı Ayarlar > Analiz'den kapatılmış; yeni koşular kaydedilmiyor."))
+    if not entries:
+        st.info(T("Henüz kayıt yok. **Tüm analizleri çalıştır** ya da toplu değerlendirme "
+                  "her çalıştığında sonuçlar burada saklanır ve karşılaştırılabilir."))
+        return
+    kinds = [k for k in history.KIND_TEXT if any(e["kind"] == k for e in entries)]
+    c1, c2 = st.columns([1, 2])
+    kind = c1.radio(T("Tür"), kinds, format_func=lambda k: T(history.KIND_TEXT[k]),
+                    horizontal=True, key="hist_kind")
+    rows = [e for e in entries if e["kind"] == kind]
+    names = list(dict.fromkeys(e["name"] for e in reversed(rows)))
+    default = [sample.task_id] if sample and kind == history.KIND_ANALYSIS \
+        and sample.task_id in names else names[:1]
+    chosen = c2.multiselect(T("Kod / veri seti"), names, default=default, key="hist_names")
+    rows = [e for e in rows if not chosen or e["name"] in chosen]
+    if not rows:
+        st.info(T("Seçime uyan kayıt yok."))
+        return
+    metrics = {key: T(label) for key, label, _ in history.METRICS[kind]}
+    df = history.to_frame(rows)
+
+    st.markdown("**" + T("Skor trendi") + "**")
+    shown = [k for k in metrics if k in df.columns]
+    metric = st.selectbox(T("Ölçüm"), shown, format_func=metrics.get, key="hist_metric")
+    trend = df.pivot_table(index="time", columns="name", values=metric, aggfunc="last")
+    if len(trend) >= 2:
+        st.line_chart(trend, height=260, y_label=metrics[metric])
+    else:
+        st.caption(T("Trend için aynı koddan en az iki koşu gerekir."))
+
+    st.markdown("**" + T("İki koşuyu karşılaştır") + "**")
+    labels = {e["id"]: f'{e["time"].replace("T", " ")} · {e["name"]}' for e in rows}
+    ids = [e["id"] for e in reversed(rows)]
+    k1, k2 = st.columns(2)
+    new_id = k1.selectbox(T("Yeni koşu"), ids, index=0, format_func=labels.get, key="hist_new")
+    old_id = k2.selectbox(T("Eski koşu"), ids, index=min(1, len(ids) - 1),
+                          format_func=labels.get, key="hist_old")
+    by_id = {e["id"]: e for e in rows}
+    diff = history.compare(by_id[old_id], by_id[new_id])
+    if new_id == old_id:
+        st.caption(T("Karşılaştırmak için iki farklı koşu seçin."))
+    elif diff:
+        cols = st.columns(min(4, len(diff)))
+        for col, d in zip(cols, diff[:4]):
+            kpi(col, T(d["label"]), f'{d["new"]:g}', delta=f'{d["delta"]:+g}',
+                delta_color="off" if d["better"] is None
+                else "normal" if d["better"] == (d["delta"] > 0) else "inverse")
+        st.dataframe(pd.DataFrame([{
+            T("Ölçüm"): T(d["label"]), T("Eski"): d["old"], T("Yeni"): d["new"],
+            T("Değişim"): f'{d["delta"]:+g}',
+            T("Sonuç"): {True: "▲ " + T("iyileşti"), False: "▼ " + T("kötüleşti"),
+                         None: "= " + T("aynı")}[d["better"]]} for d in diff]),
+            hide_index=True, width="stretch")
+        same = by_id[old_id].get("source_hash") == by_id[new_id].get("source_hash")
+        if kind == history.KIND_ANALYSIS:
+            st.caption(T("Kaynak kod iki koşuda aynı.") if same else
+                       T("Kaynak kod iki koşu arasında değişmiş."))
+
+    st.markdown("**" + T("Tüm kayıtlar") + "**")
+    table = df[["time", "name"] + shown].rename(
+        columns={"time": T("Zaman"), "name": T("Kod / veri seti"), **metrics})
+    st.dataframe(table.iloc[::-1], hide_index=True, width="stretch")
+    e1, e2, e3 = st.columns(3)
+    e1.download_button(T("Geçmiş (CSV)"), table.to_csv(index=False).encode("utf-8-sig"),
+                       "coverq_gecmis.csv", "text/csv", width="stretch")
+    if e2.button(T("Seçili koşuları sil"), key="hist_del", width="stretch",
+                 help=T("Filtrede görünen kayıtları siler")):
+        history.delete({e["id"] for e in rows})
+        st.rerun()
+    sure = e3.checkbox(T("Tüm geçmişi sil"), key="hist_sure")
+    if sure and e3.button(T("Sil"), key="hist_clear", width="stretch"):
+        history.clear()
+        st.rerun()
 
 
 STEP_ICON = {"tamam": "✅", "atlandı": "➖", "hata": "❌", "bekliyor": "⏳"}
@@ -615,6 +770,11 @@ def _run_full(sample: CodeSample) -> None:
                               callback=progress)
     bar.empty()
     st.session_state["full"] = ((sample.task_id, sample.source), analysis)
+    analysis.weights = dict(Config().score_weights)
+    history.record(history.KIND_ANALYSIS, sample.task_id, analysis.summary(),
+                   source=sample.source,
+                   settings={"episodes": st.session_state.get("full_ep", a["episodes"]),
+                             "mutation": st.session_state.get("full_mut", a["mutation"])})
 
 
 def _full_for(sample: CodeSample) -> FullAnalysis | None:
@@ -705,14 +865,38 @@ def _overview_tab(sample: CodeSample) -> None:
                        "coverq_ozet.json", "application/json")
     d2.download_button(T("Özet (CSV)"), pd.DataFrame([summary]).to_csv(index=False)
                        .encode("utf-8-sig"), "coverq_ozet.csv", "text/csv")
+    mod = _module_name(sample).removesuffix(".py")
     if a.test_code:
-        d3.download_button(T("Üretilen testler (.py)"), a.test_code.encode("utf-8"),
-                           f"test_{_module_name(sample).removesuffix('.py')}.py", "text/x-python")
+        d3.download_button(T("Üretilen testler (.py)"),
+                           export_test_file(a.test_code, sample.task_id, mod).encode("utf-8"),
+                           f"test_{mod}.py", "text/x-python")
+        st.download_button(T("Kod + testler (.zip)"),
+                           export_bundle(sample.source, a.test_code, sample.task_id, mod),
+                           f"coverq_{mod}.zip", "application/zip",
+                           help=T("Kaynak kod, test dosyası ve çalıştırma talimatı tek pakette"))
     st.caption(T("Toplam süre {d} sn", d=f"{a.duration:.1f}"))
 
     st.subheader(T("Sonuçların yorumu"))
     for title, text in interpret(a):
         st.markdown(f"**{title}.** {text}")
+
+    if a.mutation and a.mutation.survived and not a.mutation.error:
+        _suggestions(sample, a.mutation, a.test_code, "full")
+
+    st.subheader(T("Sunum raporu"))
+    st.caption(T("Skor, ölçümler, yorum, hayatta kalan mutantlar, kaynak kod ve üretilen "
+                 "testler tek dosyada; hocaya ya da ekibe doğrudan gönderilebilir."))
+    saved = st.session_state.get("sugg_full")
+    sugg = saved[1] if saved and saved[0][:2] == (sample.task_id, sample.source) else None
+    r1, r2 = st.columns(2)
+    r1.download_button(T("Rapor (HTML)"),
+                       render_analysis_html(a, sample.source, sugg).encode("utf-8"),
+                       f"coverq_rapor_{mod}.html", "text/html", width="stretch")
+    r2.download_button(T("Rapor (PDF)"),
+                       _cached("pdf_full", (sample.task_id, sample.source, a.duration, a.score,
+                                            bool(sugg)),
+                               lambda: render_analysis_pdf(a, sample.source, sugg)),
+                       f"coverq_rapor_{mod}.pdf", "application/pdf", width="stretch")
 
 
 def _syntax_error(sample: CodeSample, exc: SyntaxError) -> None:
@@ -769,7 +953,7 @@ def main() -> None:
            T("Python kodu için kontrol akış grafiği, kod metrikleri ve RL tabanlı test seçimi"))
 
     names = ["Genel bakış", "Graph", "Metrikler", "Cover rate", "RL test üretimi",
-             "Mutation", "Toplu rapor"]
+             "Mutation", "Toplu rapor", "Geçmiş"]
     tabs = dict(zip(names, st.tabs([T(n) for n in names])))
     with tabs["Toplu rapor"]:
         _batch_tab()
@@ -810,6 +994,9 @@ def main() -> None:
         # Adım kutusu en son çizilir; böylece bu çalıştırmada biten adımlar da işaretlenir.
         # Geçersiz kodda hiçbir analiz adımı tamamlanmış sayılmaz.
         steps_box.markdown(steps(_steps(sample if valid else None)), unsafe_allow_html=True)
+        # Geçmiş en son çizilir; bu çalıştırmada eklenen kayıt da görünür.
+        with tabs["Geçmiş"]:
+            _history_tab(sample)
 
 
 main()

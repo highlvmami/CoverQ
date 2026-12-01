@@ -82,6 +82,10 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 | **US4** | Proje ve test kodu yükleme, cover rate ve test sayısını gösteren arayüz: KPI kartları, ilerleme çubukları, halka grafikler ve analiz adımları kutusu | ✅ |
 | **US5** | Mutation score (7 operatör: aritmetik, karşılaştırma, mantıksal, tekli, sabit, return, atamalı), test çalışma süresi ve compilation rate | ✅ |
 | **US6** | Veri seti bazlı toplu değerlendirme, CSV ve HTML rapor | ✅ |
+| | Üretilen testleri dışa aktarma: tek, temiz pytest dosyası (.py) ya da kaynak kod + testler + çalıştırma talimatı içeren .zip paketi | ✅ |
+| | Analiz geçmişi: her koşu kaydedilir; skor trendi grafiği, iki koşuyu ölçüm ölçüm karşılaştırma, CSV dışa aktarma | ✅ |
+| | Sunuma hazır rapor: tek kod analizi için HTML ve PDF (skor, yorum, mutantlar, kaynak kod, testler), toplu değerlendirme için PDF; ek paket gerektirmez | ✅ |
+| | Hayatta kalan mutantlar için test önerisi: mutantı öldüren girdi bulunur, "şu testi ekle" olarak gösterilir ve tek tıkla mutation score yeniden ölçülür | ✅ |
 | | Ayarlar paneli: analiz varsayılanları, skor ağırlıkları, güncellemeler, klasörler, bakım, koyu tema, yazı boyutu, Türkçe/İngilizce arayüz | ✅ |
 
 ## Nasıl çalışır

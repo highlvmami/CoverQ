@@ -26,6 +26,7 @@ FONT_LABELS = {"small": "Küçük", "normal": "Normal", "large": "Büyük"}
 LANGUAGE_LABELS = {"tr": "Türkçe", "en": "English"}
 # Analiz sonuçlarının tutulduğu oturum anahtarları (önbellek temizlenince silinir)
 RESULT_KEYS = ("run_result", "run_key", "rl_run", "rl_key", "mut", "full", "batch_results",
+               "sugg_mut", "sugg_full", "pdf_full", "pdf_batch",
                "batch_paths")
 
 
@@ -106,6 +107,10 @@ def _analysis(draft: dict) -> None:
     a["workers"] = st.slider(T("Toplu değerlendirmede işçi sayısı"), 1, 16, a["workers"],
                              key="cq_workers",
                              help=T("Bu bilgisayarda {n} çekirdek var.", n=cpus))
+    h = draft["history"]
+    h["enabled"] = st.toggle(T("Analiz geçmişini kaydet"), value=h["enabled"], key="cq_history",
+                             help=T("Her analizin sonuçları Geçmiş sekmesinde karşılaştırılmak "
+                                    "üzere saklanır"))
 
 
 def _rebalance(changed: str) -> None:

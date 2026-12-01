@@ -31,6 +31,7 @@ DEFAULTS: dict[str, Any] = {
     # CoverQ skoru ağırlıkları (yüzde, toplam 100)
     "weights": {"cover": 40, "branch": 20, "mutation": 30, "pass": 10},
     "updates": {"auto": True},
+    "history": {"enabled": True},  # analiz geçmişi kaydedilsin mi
     # Boş değer: varsayılan klasör
     "folders": {"reports": "", "logs": "", "data": ""},
     "appearance": {"dark": False, "font_size": "normal", "language": "tr"},

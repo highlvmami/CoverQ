@@ -28,6 +28,26 @@ def _contains_float(value) -> bool:
     return False
 
 
+def make_test_function(func_name: str, res: CandidateResult, name: str) -> list[str]:
+    """Tek bir girdi için pytest test fonksiyonunun satırları."""
+    call = res.candidate.call(func_name)
+    lines = [f"def {name}():"]
+    if res.raised:
+        exc = res.raised if isinstance(getattr(builtins, res.raised, None), type) \
+            else "Exception"
+        return lines + [f"    with pytest.raises({exc}):", f"        {call}"]
+    ok, value = _literal(res.repr)
+    if not ok:
+        lines += [f"    {call}  # sonuç sabit olarak yazılamadı, yalnızca çalıştırılır"]
+    elif _contains_float(value):
+        lines += [f"    assert {call} == pytest.approx({res.repr})"]
+    elif value is None or isinstance(value, bool):
+        lines += [f"    assert {call} is {res.repr}"]
+    else:
+        lines += [f"    assert {call} == {res.repr}"]
+    return lines
+
+
 def build_test_file(func_name: str, results: list[CandidateResult],
                     module: str = "solution") -> str:
     """Seçilen her girdi için bir test fonksiyonu yazar."""
@@ -39,20 +59,5 @@ def build_test_file(func_name: str, results: list[CandidateResult],
         "",
     ]
     for i, res in enumerate(results, start=1):
-        call = res.candidate.call(func_name)
-        lines += ["", f"def test_{func_name.replace('.', '_')}_{i}():"]
-        if res.raised:
-            exc = res.raised if isinstance(getattr(builtins, res.raised, None), type) \
-                else "Exception"
-            lines += [f"    with pytest.raises({exc}):", f"        {call}"]
-            continue
-        ok, value = _literal(res.repr)
-        if not ok:
-            lines += [f"    {call}  # sonuç sabit olarak yazılamadı, yalnızca çalıştırılır"]
-        elif _contains_float(value):
-            lines += [f"    assert {call} == pytest.approx({res.repr})"]
-        elif value is None or isinstance(value, bool):
-            lines += [f"    assert {call} is {res.repr}"]
-        else:
-            lines += [f"    assert {call} == {res.repr}"]
+        lines += [""] + make_test_function(func_name, res, f"test_{func_name.replace('.', '_')}_{i}")
     return "\n".join(lines) + "\n"
