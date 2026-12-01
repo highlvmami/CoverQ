@@ -276,6 +276,15 @@ pytest
 ```
 
 
+## Test ve kalite
+
+* **White box testleri:** `tests/whitebox/` altında kontrol akışı, dal ve koşul kapsamına göre
+  tasarlanmış 67 test. Kritik modüllerde (CFG, metrikler, mutation, Q-learning ortamı ve ajanı,
+  sözdizimi yardımı) dal kapsamı %99. Hangi testin hangi dalı kapsadığı:
+  [docs/white-box-testleri.md](docs/white-box-testleri.md).
+* **SonarQube:** `sonar-project.properties` ve `.github/workflows/sonarqube.yml`. Her push'ta
+  testler dal kapsamıyla çalışır, `coverage.xml` SonarQube'a gönderilir.
+
 ## Proje düzeni
 
 | Yol | Ne |

@@ -45,3 +45,4 @@ Thumbs.db
 # Masaüstü paketi
 build/
 dist/
+test-results.xml

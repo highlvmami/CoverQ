@@ -1,0 +1,43 @@
+name: SonarQube
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  analiz:
+    runs-on: ubuntu-latest
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # yeni kod analizi için tüm geçmiş
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Testler ve dal kapsamı
+        run: |
+          python -m coverage run --branch -m pytest -q --junitxml=test-results.xml
+          python -m coverage xml -o coverage.xml
+          python -m coverage report --skip-empty | tail -1
+
+      - name: White box kapsam raporu
+        run: >
+          python -m coverage run --branch
+          --include="graph/cfg_builder.py,metrics/code_metrics.py,evaluation/mutation.py,rl/agent.py,rl/env.py,core/syntax_help.py"
+          -m pytest -q tests/whitebox && python -m coverage report -m
+
+      - name: SonarQube taraması
+        if: ${{ env.SONAR_TOKEN != '' }}
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
