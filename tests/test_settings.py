@@ -29,7 +29,7 @@ def test_save_load_and_apply_to_config(tmp_path):
     data["analysis"].update(seed=7, timeout=45)
     data["folders"]["reports"] = str(tmp_path / "raporlar")
     settings.save(data)
-    assert json.loads(settings.settings_path().read_text())["analysis"]["seed"] == 7
+    assert json.loads(settings.settings_path().read_text(encoding="utf-8"))["analysis"]["seed"] == 7
     cfg = Config()
     assert cfg.random_seed == 7 and cfg.runner.timeout_seconds == 45
     assert cfg.reports_dir == tmp_path / "raporlar"
@@ -107,6 +107,9 @@ def test_every_ui_text_has_english_translation():
                     and isinstance(node.args[0], ast.Constant)
                     and node.args[0].value not in EN):
                 missing.append(node.args[0].value)
+    from core.syntax_help import _LINE_HINTS, _RULES
+    missing += [t for rule in _RULES for t in rule[1:] if t not in EN]
+    missing += [hint for _, hint in _LINE_HINTS if hint not in EN]
     assert not missing
 
 
@@ -118,9 +121,9 @@ def test_maintenance_clears_temp_and_logs(tmp_path):
     assert not (tmp_path / "coverq_abc").exists() and (tmp_path / "baska").exists()
     logs = tmp_path / "logs"
     logs.mkdir()
-    (logs / "coverq.log").write_text("satır\n" * 10)
+    (logs / "coverq.log").write_text("satır\n" * 10, encoding="utf-8")
     assert maintenance.clear_logs(logs) > 0
-    assert (logs / "coverq.log").read_text() == ""
+    assert (logs / "coverq.log").read_text(encoding="utf-8") == ""
 
 
 def test_auto_update_can_be_disabled():
@@ -147,3 +150,36 @@ def test_settings_dialog_saves_and_switches_language():
     assert saved["appearance"]["language"] == "en" and saved["weights"]["cover"] == 70
     assert any(b.label == "Run all analyses" for b in at.sidebar.button)
     assert "Settings" in [b.label for b in at.sidebar.button]
+
+
+def _explain(code):
+    from core.syntax_help import explain
+    try:
+        compile(code, "x", "exec")
+    except SyntaxError as exc:
+        return explain(code, exc)
+    raise AssertionError("kod derlendi")
+
+
+def test_syntax_help_explains_problem_and_fix_in_both_languages():
+    info = _explain("def topla(a, b):\n//sdsdsd\nreturn a + b\n")
+    assert info.line == 2 and info.line_text == "//sdsdsd"
+    assert "girinti" in info.problem and "4 boşluk" in info.fix
+    assert any("#" in h for h in info.hints)
+    assert info.original.startswith("IndentationError")
+    data = settings.load()
+    data["appearance"]["language"] = "en"
+    settings.save(data)
+    info = _explain("def topla(a, b):\n//sdsdsd\nreturn a + b\n")
+    assert "indent" in info.problem and "4 spaces" in info.fix
+    assert any("`#`" in h for h in info.hints)
+
+
+def test_syntax_help_common_mistakes():
+    assert "`:`" in _explain("if x > 1\n    pass\n").fix
+    assert "kapat" in _explain("print('a'\n").problem
+    assert "print(" in _explain("print 'x'\n").fix
+    hints = _explain("x === 1\n").hints
+    assert any("==" in h for h in hints)
+    # Metin içindeki işaretler yanlış ipucu üretmez
+    assert not _explain("s = 'a && b // c'\nx === 1\n").hints[1:]

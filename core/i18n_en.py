@@ -424,4 +424,107 @@ EN: dict[str, str] = {
     "Masaüstü uygulaması": "Desktop app",
     "Kaynak koddan": "From source",
     "kurulu değil": "not installed",
+    # --- sözdizimi hatası açıklamaları (core/syntax_help.py) ---
+    "Kod çalıştırılabilir Python değil": "The code is not valid Python",
+    "satır {n}": "line {n}",
+    "(satır {n})": "(line {n})",
+    "Sorun": "Problem",
+    "Ne yapmalı": "What to do",
+    "Ayrıca dikkat": "Also check",
+    "Python'un orijinal hata mesajı": "Python's original error message",
+    "Python bu satırı anlayamadı.": "Python could not understand this line.",
+    "Satırı yazım yanlışı için denetleyin.": "Check the line for typos.",
+    "Bir önceki satır `:` ile bitiyor (def, if, for, while...) ama altındaki satır içeriden "
+    "başlamıyor. Python blokları girintiyle anlar.":
+        "The previous line ends with `:` (def, if, for, while...) but the line below it is not "
+        "indented. Python recognises blocks by indentation.",
+    "Bu bloğun içindeki satırların başına 4 boşluk koyun.":
+        "Put 4 spaces at the start of each line inside this block.",
+    "Bu satır gereğinden fazla içeriden başlıyor; üstünde onu içine alacak bir blok "
+    "(def, if, for...) yok.":
+        "This line is indented more than it should be; there is no block above it "
+        "(def, if, for...) that could contain it.",
+    "Satırın başındaki fazla boşlukları silin; üstteki satırla aynı hizaya getirin.":
+        "Remove the extra spaces at the start of the line so it lines up with the line above.",
+    "Bu satırın girintisi üstteki hiçbir blokla aynı hizada değil.":
+        "This line's indentation does not line up with any block above it.",
+    "Satırın başındaki boşluk sayısını ait olduğu bloğun satırlarıyla aynı yapın "
+    "(genelde 4'ün katı).":
+        "Use the same number of leading spaces as the other lines of its block "
+        "(usually a multiple of 4).",
+    "Girintide sekme (Tab) ve boşluk karışık kullanılmış.":
+        "The indentation mixes tabs and spaces.",
+    "Girintilerin hepsini boşlukla yapın (her seviye için 4 boşluk).":
+        "Indent everything with spaces (4 spaces per level).",
+    "Açılan bir parantez, köşeli parantez ya da süslü parantez kapatılmamış.":
+        "A parenthesis, square bracket or curly brace was opened but never closed.",
+    "Bu satırdaki açılan her `(`, `[`, `{` için kapanışını (`)`, `]`, `}`) ekleyin.":
+        "Add the closing `)`, `]` or `}` for every `(`, `[`, `{` opened on this line.",
+    "Açılmamış bir parantez kapatılıyor ya da parantez türleri karışmış.":
+        "A bracket is closed that was never opened, or bracket types are mixed up.",
+    "Fazladan kapanan parantezi silin ya da eşleşen açılışı ekleyin.":
+        "Remove the extra closing bracket or add the matching opening one.",
+    "def, if, elif, else, for, while, class, try gibi satırlar `:` ile bitmeli.":
+        "Lines such as def, if, elif, else, for, while, class and try must end with `:`.",
+    "Satırın sonuna `:` ekleyin.": "Add `:` at the end of the line.",
+    "Bir metin (string) açılmış ama kapatılmamış.": "A string was opened but never closed.",
+    "Metni açtığınız tırnakla (`'` ya da `\"`) aynı satırda kapatın.":
+        "Close the string on the same line with the quote you opened it with (`'` or `\"`).",
+    "Python 3'te print bir fonksiyondur; parantezsiz yazılamaz.":
+        "In Python 3 print is a function; it cannot be used without parentheses.",
+    "`print 'merhaba'` yerine `print('merhaba')` yazın.":
+        "Write `print('hello')` instead of `print 'hello'`.",
+    "Yan yana iki değer arasında virgül eksik görünüyor.":
+        "A comma seems to be missing between two values.",
+    "Değerlerin arasına `,` koyun, ör. `f(a, b)`.": "Put `,` between the values, e.g. `f(a, b)`.",
+    "Eşittir işaretinin solunda değer atanamayacak bir şey var (sayı, işlem, fonksiyon çağrısı).":
+        "The left side of `=` is something that cannot be assigned to (a number, an expression, "
+        "a function call).",
+    "Karşılaştırma yapmak istiyorsanız `==` kullanın; atama yapacaksanız solda bir "
+    "değişken adı olmalı.":
+        "Use `==` to compare; to assign, the left side must be a variable name.",
+    "Kodda Python'un tanımadığı bir karakter var (çoğunlukla Word ya da web sayfasından "
+    "kopyalanan “akıllı” tırnak veya tire).":
+        "The code contains a character Python does not recognise (usually a “smart” quote or "
+        "dash copied from Word or a web page).",
+    "Bu karakteri silip klavyeden düz tırnak (`\"` ya da `'`) veya `-` yazın.":
+        "Delete it and type a plain quote (`\"` or `'`) or `-` on the keyboard.",
+    "Bir sayının hemen yanına harf yazılmış (ör. `1a`) ya da değişken adı rakamla başlıyor.":
+        "A letter is written right after a number (e.g. `1a`) or a variable name starts with "
+        "a digit.",
+    "Değişken adları harf ya da `_` ile başlamalı; sayı ile harfin arasına işlem koyun.":
+        "Variable names must start with a letter or `_`; put an operator between a number "
+        "and a letter.",
+    "`return` yalnızca bir fonksiyonun içinde kullanılabilir.":
+        "`return` can only be used inside a function.",
+    "`return` satırını bir `def` bloğunun içine (girintili) taşıyın.":
+        "Move the `return` line inside a `def` block (indented).",
+    "`break` / `continue` yalnızca bir döngünün içinde kullanılabilir.":
+        "`break` / `continue` can only be used inside a loop.",
+    "Bu satırı bir `for` ya da `while` bloğunun içine taşıyın.":
+        "Move this line inside a `for` or `while` block.",
+    "Kod yarım kalmış; bir blok ya da parantez bitmeden dosya sona eriyor.":
+        "The code is incomplete; it ends before a block or bracket is finished.",
+    "Son satırları denetleyin: açık kalan parantez ya da gövdesi yazılmamış blok olabilir.":
+        "Check the last lines: there may be an unclosed bracket or a block without a body.",
+    "Satırı yazım yanlışı, eksik ya da fazla işaret için denetleyin. Aşağıdaki ipuçlarına "
+    "da bakın.":
+        "Check the line for typos and missing or extra symbols. See the hints below as well.",
+    "Python'da yorum satırı `//` ile değil `#` ile başlar.":
+        "In Python a comment starts with `#`, not `//`.",
+    "Python'da `/* ... */` yorumu yoktur; her satırın başına `#` koyun.":
+        "Python has no `/* ... */` comments; put `#` at the start of each line.",
+    "Kodda “akıllı” tırnak var; düz tırnak (`\"` ya da `'`) kullanın.":
+        "The code contains “smart” quotes; use plain quotes (`\"` or `'`).",
+    "Python'da satırlar `;` ile bitmez; satır sonundaki `;` gereksizdir.":
+        "Python lines do not end with `;`; the trailing `;` is unnecessary.",
+    "Python blokları süslü parantezle değil girintiyle yazılır.":
+        "Python blocks are written with indentation, not curly braces.",
+    "Python'da `===` yoktur; karşılaştırma için `==` (eşit değil için `!=`) kullanın.":
+        "Python has no `===`; use `==` to compare (`!=` for not equal).",
+    "Python'da `&&` ve `||` yerine `and` ve `or` yazılır.":
+        "In Python write `and` and `or` instead of `&&` and `||`.",
+    "Python'da `else if` yerine `elif` yazılır.": "In Python write `elif` instead of `else if`.",
+    "Python'da `True`, `False` ve `None` büyük harfle başlar.":
+        "In Python `True`, `False` and `None` start with a capital letter.",
 }

@@ -36,6 +36,7 @@ from batch.report import COLUMN_TEXT, render_html, save_report, summarize, to_fr
 from core import settings  # noqa: E402
 from core.config import Config  # noqa: E402
 from core.i18n import tr as T  # noqa: E402
+from core.syntax_help import explain  # noqa: E402
 from ui.theme import (ACCENT, GREY, WARN, apply_theme, bar_html, header, kpi,  # noqa: E402
                       palette, steps, sync_streamlit_theme)
 from ui.settings_panel import settings_button  # noqa: E402
@@ -156,10 +157,10 @@ def _module_name(sample: CodeSample) -> str:
     return sample.task_id if sample.task_id.endswith(".py") else "solution.py"
 
 
-def _highlighted_code(source: str, covered: set[int], missing: set[int]) -> str:
+def _highlighted_code(source: str, covered: set[int], missing: set[int], start: int = 1) -> str:
     """Kapsanan satırları yeşil, kapsanmayanları kırmızı gösteren HTML."""
     rows = []
-    for no, line in enumerate(source.splitlines(), start=1):
+    for no, line in enumerate(source.splitlines(), start=start):
         if no in missing:
             bg, mark = "rgba(220, 53, 69, 0.18)", "✗"
         elif no in covered:
@@ -703,6 +704,24 @@ def _overview_tab(sample: CodeSample) -> None:
     st.caption(T("Toplam süre {d} sn", d=f"{a.duration:.1f}"))
 
 
+def _syntax_error(sample: CodeSample, exc: SyntaxError) -> None:
+    """Sözdizimi hatasını sorun + çözüm olarak, hatalı satırı işaretleyerek gösterir."""
+    info = explain(sample.source, exc)
+    where = T("satır {n}", n=info.line) if info.line else ""
+    st.error(f"**{T('Kod çalıştırılabilir Python değil')}**" + (f" ({where})" if where else ""),
+             icon=":material/error:")
+    st.markdown(f"**{T('Sorun')}:** {info.problem}\n\n**{T('Ne yapmalı')}:** {info.fix}")
+    if info.hints:
+        st.markdown(f"**{T('Ayrıca dikkat')}:**\n" + "\n".join(f"- {h}" for h in info.hints))
+    if info.line:
+        lines = sample.source.splitlines()
+        lo, hi = max(1, info.line - 3), min(len(lines), info.line + 3)
+        snippet = "\n".join(lines[lo - 1:hi])
+        st.html(_highlighted_code(snippet, set(), {info.line}, start=lo))
+    with st.expander(T("Python'un orijinal hata mesajı")):
+        st.code(info.original)
+
+
 def _steps(sample: CodeSample | None) -> list[tuple[str, bool]]:
     ss = st.session_state
     sid = sample.task_id if sample else None
@@ -744,6 +763,7 @@ def main() -> None:
     with tabs["Toplu rapor"]:
         _batch_tab()
 
+    valid = False
     try:
         if sample is None:
             with tabs["Genel bakış"]:
@@ -754,9 +774,9 @@ def main() -> None:
             compile(sample.source, sample.task_id, "exec")
         except SyntaxError as exc:
             with tabs["Genel bakış"]:
-                st.error(T("Kod ayrıştırılamadı (satır {line}): {msg}", line=exc.lineno,
-                           msg=exc.msg))
+                _syntax_error(sample, exc)
             return
+        valid = True
 
         with tabs["Genel bakış"]:
             if run_all:
@@ -777,7 +797,8 @@ def main() -> None:
             _mutation_tab(sample)
     finally:
         # Adım kutusu en son çizilir; böylece bu çalıştırmada biten adımlar da işaretlenir.
-        steps_box.markdown(steps(_steps(sample)), unsafe_allow_html=True)
+        # Geçersiz kodda hiçbir analiz adımı tamamlanmış sayılmaz.
+        steps_box.markdown(steps(_steps(sample if valid else None)), unsafe_allow_html=True)
 
 
 main()

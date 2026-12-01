@@ -23,7 +23,8 @@ def test_app_reports_syntax_error():
     at.sidebar.radio[0].set_value("paste").run()
     at.sidebar.text_area[0].input("def f(:\n    pass\n").run()
     assert not at.exception
-    assert any("ayrıştırılamadı" in e.value for e in at.error)
+    assert any("Python değil" in e.value for e in at.error)
+    assert any("Ne yapmalı" in m.value for m in at.markdown)
 
 
 def test_coverage_tab_runs_humaneval_test():
