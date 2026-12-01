@@ -14,7 +14,6 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 from matplotlib.patches import FancyBboxPatch  # noqa: E402
 
 ACCENT = "#3B5BDB"
@@ -36,6 +35,8 @@ def plain(text: str) -> str:
 
 class PdfDoc:
     def __init__(self, title: str, footer: str = "") -> None:
+        # Geç içe aktarma: PDF arka ucu yoksa yalnızca PDF düğmesi hata verir, uygulama açılır
+        from matplotlib.backends.backend_pdf import PdfPages
         self.buf = io.BytesIO()
         self.pdf = PdfPages(self.buf, metadata={"Title": title, "Creator": "CoverQ"})
         self.footer = footer

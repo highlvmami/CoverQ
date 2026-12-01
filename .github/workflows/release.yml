@@ -60,6 +60,7 @@ jobs:
           exe="$GITHUB_WORKSPACE/dist/CoverQ/CoverQ.exe"
           "$exe" -m pytest --version
           "$exe" -c "from batch.overview import analyze_sample; from core.datasets import get_humaneval; a = analyze_sample(get_humaneval(0), episodes=30); assert a.score == 100, [(s.name, s.status, s.detail) for s in a.steps]"
+          "$exe" -c "import ui.settings_panel, batch.sample_report, core.history, core.export, evaluation.suggest; from batch.pdf import PdfDoc; d = PdfDoc('t'); d.title('Deneme'); assert d.finish().startswith(b'%PDF'); print('rapor modulleri tamam')"
           "$exe" -c "import pyarrow as pa, pyarrow.parquet as pq, pandas as pd; pq.write_table(pa.table({'a': [1, 2]}), 'dene.parquet'); assert pd.read_parquet('dene.parquet').a.sum() == 3; import streamlit.web.bootstrap, PIL.Image, matplotlib.pyplot, altair; print('kutuphaneler tamam')"
 
       - name: Güncellemeyi dene (Türkçe karakterli klasörde kopyala ve yeniden başlat)
