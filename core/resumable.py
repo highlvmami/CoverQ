@@ -10,6 +10,8 @@ Alt süreç sözleşmesi: komutun son argümanı başlangıç indeksidir; süre�
 from __future__ import annotations
 
 import json
+import os
+import sys
 import subprocess
 import time
 from pathlib import Path
@@ -18,15 +20,20 @@ POLL = 0.02
 
 
 def _checked(cmd: list[str]) -> list[str]:
-    """Alt süreç komutunu doğrular: ilk öğe var olan bir Python yorumlayıcısı olmalı,
-    argümanlar seçenek gibi görünmemeli (kabuk kullanılmaz)."""
-    exe = Path(cmd[0]).resolve()
-    if not exe.is_file():
-        raise RuntimeError(f"Yorumlayıcı bulunamadı: {exe}")
+    """Alt süreç komutunu doğrular: ilk öğe izin verilen Python yorumlayıcılarından biri
+    olmalı (bu uygulamanın yorumlayıcısı ya da ayarlarda seçilen), argümanlar seçenek gibi
+    görünmemeli. Kabuk kullanılmaz."""
+    from core.config import Config
+    allowed = {os.path.realpath(sys.executable)}
+    if Config().runner.python_executable:
+        allowed.add(os.path.realpath(Config().runner.python_executable))
+    exe = os.path.realpath(cmd[0])
+    if exe not in allowed or not os.path.isfile(exe):
+        raise RuntimeError(f"İzin verilmeyen yorumlayıcı: {exe}")
     args = [str(a) for a in cmd[1:]]
     if any(a.startswith("-") and not a.lstrip("-").isdigit() for a in args):
         raise RuntimeError("Beklenmeyen komut argümanı")
-    return [str(exe), *args]
+    return [exe, *args]
 
 
 def run_resumable(cmd: list[str], cwd: Path, out_file: Path, n_items: int,

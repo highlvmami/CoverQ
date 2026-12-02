@@ -243,9 +243,10 @@ def copy_tree(src: Path, dst: Path, retries: int = 30, delay: float = 1.0,
     src, dst = Path(os.path.realpath(src)), Path(os.path.realpath(dst))
     for path in sorted(src.rglob("*")):
         rel = path.relative_to(src)
-        target = Path(os.path.realpath(dst / rel))
-        if not target.is_relative_to(dst):
+        target_real = os.path.realpath(dst / rel)
+        if not target_real.startswith(str(dst) + os.sep):
             raise ValueError(f"Klasör dışına yazma engellendi: {rel}")
+        target = Path(target_real)
         if path.is_dir():
             target.mkdir(parents=True, exist_ok=True)
             continue

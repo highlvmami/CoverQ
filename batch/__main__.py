@@ -12,10 +12,11 @@ import argparse
 import json
 import random
 import logging
+import os
 from pathlib import Path
 
 from batch.datasets import list_datasets, load_dataset
-from core.safe_path import UnsafePathError, safe_path
+from core.safe_path import allowed_roots, safe_path
 from batch.evaluate import SampleResult, evaluate_dataset
 from batch.report import save_report
 
@@ -60,10 +61,10 @@ def main(argv: list[str] | None = None) -> int:
     # Her biten örnek ara sonuç dosyasına yazılır; koşu yarıda kalırsa --resume ile
     # yalnızca kalan örnekler değerlendirilir.
     if args.out:
-        try:
-            args.out = str(safe_path(args.out))
-        except UnsafePathError as exc:
-            parser.error(str(exc))
+        out_real = os.path.realpath(args.out)
+        if not any(out_real == r or out_real.startswith(r + os.sep) for r in allowed_roots()):
+            parser.error(f"İzin verilmeyen konum: {out_real}")
+        args.out = out_real
     checkpoint = Path(args.out) / "ara_sonuclar.jsonl" if args.out else None
     done: list[SampleResult] = []
     if args.resume:

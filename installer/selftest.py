@@ -13,7 +13,13 @@ from pathlib import Path
 
 
 def run(args: list[str]) -> int:
-    archive, target, out = (Path(os.path.realpath(a)) for a in args[:3])
+    archive, target = (Path(os.path.realpath(a)) for a in args[:2])
+    out_real = os.path.realpath(args[2])
+    roots = [os.path.realpath(r) for r in (tempfile.gettempdir(), os.getcwd(), Path.home(),
+                                           os.environ.get("RUNNER_TEMP") or os.getcwd())]
+    if not any(out_real.startswith(r + os.sep) for r in roots):
+        raise SystemExit(f"Sonuç dosyası izin verilmeyen konumda: {out_real}")
+    out = Path(out_real)
     if not archive.is_file() or out.is_dir():
         raise SystemExit("Kullanım: --self-test <paket dosyası> <hedef klasör> <sonuç.txt>")
     lines = []
