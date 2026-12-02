@@ -18,7 +18,7 @@ import streamlit as st  # noqa: E402
 
 import html  # noqa: E402
 
-from core.datasets import CodeSample, humaneval_pytest, load_humaneval  # noqa: E402
+from core.datasets import CodeSample, humaneval_pytest, load_examples, load_humaneval  # noqa: E402
 from core.runner import STATUS_TEXT, RunResult, RunStatus, run_tests  # noqa: E402
 from graph.ast_graph import build_ast_graph  # noqa: E402
 from graph.cfg_builder import build_cfgs, cyclomatic_complexity  # noqa: E402
@@ -67,13 +67,37 @@ def _humaneval() -> list[CodeSample]:
     return load_humaneval()
 
 
+def _example_summary(source: str) -> str:
+    """Örnek dosyanın docstring'indeki ilk satır (ne olduğu ve kusursuz mu)."""
+    import ast
+    try:
+        doc = ast.get_docstring(ast.parse(source)) or ""
+    except SyntaxError:
+        doc = source.split('"""')[1] if source.count('"""') >= 2 else ""
+    return doc.strip().splitlines()[0] if doc.strip() else ""
+
+
 def _select_source() -> CodeSample | None:
     """Kenar çubuğunda kod kaynağını seçtirir."""
     st.sidebar.markdown("### " + T("Kaynak kod"))
-    mode = st.sidebar.radio(T("Kaynak"), ["HumanEval", "upload", "paste"],
+    mode = st.sidebar.radio(T("Kaynak"), ["HumanEval", "examples", "upload", "paste"],
                             format_func=lambda m: {"upload": T("Dosya yükle"),
-                                                   "paste": T("Kodu yapıştır")}.get(m, m),
+                                                   "paste": T("Kodu yapıştır"),
+                                                   "examples": T("Hazır örnekler")}.get(m, m),
                             label_visibility="collapsed")
+    if mode == "examples":
+        samples = load_examples()
+        if not samples:
+            st.sidebar.info(T("Hazır örnek bulunamadı."))
+            return None
+        names = [s.task_id for s in samples]
+        name = st.sidebar.selectbox(
+            T("Örnek"), names, index=0,
+            format_func=lambda n: T("{name} · {lines} satır", name=n.removesuffix(".py"),
+                                    lines=samples[names.index(n)].source.count("\n")))
+        sample = samples[names.index(name)]
+        st.sidebar.caption(_example_summary(sample.source))
+        return sample
     if mode == "HumanEval":
         samples = _humaneval()
         ids = [s.task_id for s in samples]
@@ -88,6 +112,21 @@ def _select_source() -> CodeSample | None:
     code = st.sidebar.text_area(T("Python kodu"), height=260,
                                 placeholder="def topla(a, b):\n    return a + b")
     return CodeSample(task_id=T("yapıştırılan kod"), source=code) if code.strip() else None
+
+
+AST_MAX_NODES = 400  # bundan büyük modüllerde AST fonksiyon başına çizilir
+
+
+def _function_source(source: str, cfg) -> str | None:
+    """CFG'si verilen fonksiyonun girintisi kaldırılmış kaynağı."""
+    import ast
+    import textwrap
+    line = cfg.nodes[cfg.graph["entry"]]["lines"][0]
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.lineno == line:
+            segment = ast.get_source_segment(source, node)
+            return textwrap.dedent(segment) if segment else None
+    return None
 
 
 def _graph_tab(sample: CodeSample) -> None:
@@ -114,7 +153,16 @@ def _graph_tab(sample: CodeSample) -> None:
                          "Kesikli kenar: döngü başına geri dönüş"))
 
     with st.expander(T("Soyut sözdizimi ağacı (AST)")):
-        fig = draw_ast(build_ast_graph(sample.source), title=f"AST · {sample.task_id}")
+        graph, title = build_ast_graph(sample.source), f"AST · {sample.task_id}"
+        if graph.number_of_nodes() > AST_MAX_NODES and cfgs:
+            # Uzun dosyada tüm modülün ağacı okunamaz ve çizimi yavaştır;
+            # yalnızca seçilen fonksiyonun ağacı çizilir.
+            segment = _function_source(sample.source, cfgs[name])
+            if segment:
+                graph, title = build_ast_graph(segment), f"AST · {name}"
+                st.caption(T("Dosya uzun olduğu için yalnızca seçilen fonksiyonun ağacı "
+                             "gösteriliyor."))
+        fig = draw_ast(graph, title=title)
         st.pyplot(fig, width="stretch")
         plt.close(fig)
 

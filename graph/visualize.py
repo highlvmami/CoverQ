@@ -120,7 +120,9 @@ def draw_ast(graph: nx.DiGraph, path: str | Path | None = None, title: str = "AS
     pos = _tree_layout(graph, 0)
     leaves = sum(1 for n in graph if graph.out_degree(n) == 0)
     depth = int(-min(y for _, y in pos.values())) + 1
-    fig, ax = plt.subplots(figsize=(max(8, leaves * 0.9), max(5, depth * 0.9)))
+    # Çok büyük ağaçlarda çizim boyutu sınırlanır (bellek ve süre)
+    fig, ax = plt.subplots(figsize=(min(60, max(8, leaves * 0.9)),
+                                    min(40, max(5, depth * 0.9))))
     nx.draw_networkx_edges(graph, pos, ax=ax, arrows=False, edge_color="#888888")
     for node, (x, y) in pos.items():
         ax.text(x, y, graph.nodes[node]["label"], ha="center", va="center", fontsize=6,

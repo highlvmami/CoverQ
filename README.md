@@ -227,7 +227,23 @@ Arayüzü başlat:
 streamlit run ui/app.py
 ```
 
-Kenar çubuğundan bir HumanEval problemi seç, bir `.py` dosyası yükle ya da kodu yapıştır. **Graph** sekmesi fonksiyon başına kontrol akış grafiğini ve AST'yi, **Metrikler** sekmesi tüm metrikleri gösterir ve CSV olarak indirmeye izin verir. **Cover rate** sekmesinde test dosyalarını yükleyip ya da yapıştırıp (HumanEval problemlerinde kendi testi hazır gelir) **Testleri çalıştır** ile kapsamı ölçersin. Testler kaynak kodu `solution` modülü olarak (yüklenen dosyada dosyanın adıyla) içe aktarır.
+Kenar çubuğundan bir HumanEval problemi ya da hazır örnek seç, bir `.py` dosyası yükle veya kodu yapıştır. **Graph** sekmesi fonksiyon başına kontrol akış grafiğini ve AST'yi, **Metrikler** sekmesi tüm metrikleri gösterir ve CSV olarak indirmeye izin verir. **Cover rate** sekmesinde test dosyalarını yükleyip ya da yapıştırıp (HumanEval problemlerinde kendi testi hazır gelir) **Testleri çalıştır** ile kapsamı ölçersin. Testler kaynak kodu `solution` modülü olarak (yüklenen dosyada dosyanın adıyla) içe aktarır.
+
+**Hazır örnekler.** Programı hızlıca denemek için `data/ornekler/` altında 10 örnek dosya gelir; kenar çubuğunda **Hazır örnekler** seçilerek listeden açılır. Hatalı örneklerin docstring'inde kasıtlı sorunlar tek tek yazılıdır.
+
+| Örnek | Satır | İçerik | Durum |
+|---|---|---|---|
+| Opython1 | 13 | Harf notu hesaplama | Kusursuz |
+| Opython2 | 31 | Asal, faktöriyel, ortalama | Mantık hataları (1 asal sayılıyor, boş liste) |
+| Opython3 | 44 | Metin işlemleri | Kod kokuları (kullanılmayan değişken, `== None`, çıplak except) |
+| Opython4 | 44 | Banka hesabı sınıfı | Kusursuz (sınıf, statik metot) |
+| Opython5 | 58 | Liste işlemleri | Değiştirilebilir varsayılan argüman, yanlış medyan |
+| Opython6 | 26 | İndirim ve KDV | Sözdizimi hatası (eksik `:`), program açıklamasını gösterir |
+| Opython7 | 99 | Stok yönetimi | Derin iç içe if, tekrarlanan kod, sınır hatası |
+| Opython8 | 125 | Matris ve sayı dizisi yardımcıları | Kusursuz |
+| Opython9 | 160 | Öğrenci not sistemi | Yanlış ağırlık, tam sayı bölmesi, ölü kod |
+| Opython10 | 228 | Kütüphane yönetim sistemi | Karışık: eksik doğrulama, büyük/küçük harf, karmaşık koşullar |
+
 
 **Mutation** sekmesinde RL'in ürettiği testleri, HumanEval testini ya da kendi testlerini seçip mutation score, compilation rate ve test süresini görürsün; hayatta kalan mutantlar ayrıca listelenir.
 

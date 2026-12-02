@@ -71,3 +71,14 @@ def humaneval_pytest(sample: CodeSample, module: str = "solution") -> str:
         f"def test_{sample.entry_point}():\n"
         f"    check({sample.entry_point})\n"
     )
+
+
+def examples_dir() -> Path:
+    return Config().data_dir / "ornekler"
+
+
+def load_examples() -> list[CodeSample]:
+    """Arayüzde hızlı deneme için hazır örnek kodlar (Opython1, Opython2, ...)."""
+    files = sorted(examples_dir().glob("Opython*.py"),
+                   key=lambda p: int("".join(filter(str.isdigit, p.stem)) or 0))
+    return [CodeSample(task_id=p.name, source=p.read_text(encoding="utf-8")) for p in files]

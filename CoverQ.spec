@@ -30,7 +30,7 @@ for package in PROJECT:
     hiddenimports += collect_submodules(package)
     datas.append((package, package))
 
-datas += [("data/humaneval", "data/humaneval"), (".streamlit", ".streamlit")]
+datas += [("data/humaneval", "data/humaneval"), ("data/ornekler", "data/ornekler"), (".streamlit", ".streamlit")]
 
 a = Analysis(
     ["desktop/main.py"],

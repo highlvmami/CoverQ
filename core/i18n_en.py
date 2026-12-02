@@ -123,6 +123,11 @@ EN: dict[str, str] = {
     "RL test üretimi için parametre alan bir fonksiyon ya da sınıf metodu gerekiyor.":
         "RL test generation needs a module-level function.",
     "Hedef fonksiyon / metot": "Target function / method",
+    "Hazır örnekler": "Sample files",
+    "Dosya uzun olduğu için yalnızca seçilen fonksiyonun ağacı gösteriliyor.":
+        "The file is long, so only the selected function's tree is shown.",
+    "Hazır örnek bulunamadı.": "No sample files found.",
+    "{name} · {lines} satır": "{name} · {lines} lines",
     "Ödüle mutant öldürmeyi de ekle (mutation score'u artırır)":
         "Also reward killing mutants (raises the mutation score)",
     "RL ile test üret": "Generate tests with RL",

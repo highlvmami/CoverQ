@@ -79,3 +79,20 @@ def test_run_all_button_fills_overview():
     assert any("Adım adım" in h.value for h in at.subheader)
     assert any("yorumu" in h.value for h in at.subheader)
     assert any(m.value.startswith("**Mutation score.**") for m in at.markdown)
+
+
+def test_every_sample_file_opens_without_crash():
+    """Hazır örnekler (Opython1..10) listeden seçilip hatasız açılır;
+    sözdizimi hatalı örnek hata açıklamasıyla gösterilir."""
+    from core.datasets import load_examples
+    names = [s.task_id for s in load_examples()]
+    assert names == [f"Opython{i}.py" for i in range(1, 11)]
+    at = _app()
+    at.sidebar.radio[0].set_value("examples").run()
+    for name in names:
+        at.sidebar.selectbox[0].set_value(name).run()
+        assert not at.exception, name
+        if name == "Opython6.py":
+            assert any("Python değil" in e.value for e in at.error)
+        else:
+            assert not at.error, name
