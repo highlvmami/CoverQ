@@ -314,6 +314,14 @@ def finalize(report: InstallReport, desktop: bool, start_menu: bool) -> None:
         pass
 
 
+def _install_dir(target: Path) -> Path:
+    """Kurulum klasörünü doğrular: gerçek, mutlak yol ve sürücü kökü değil."""
+    real = Path(os.path.realpath(target))
+    if not real.is_absolute() or real.parent == real:
+        raise ValueError(f"Geçersiz kurulum klasörü: {real}")
+    return real
+
+
 def install(release: ReleaseInfo, target: Path, work: Path, on_progress=None, on_file=None,
             on_phase=None, cancel: threading.Event | None = None) -> InstallReport:
     """İndir + aç. Kısayollar için ardından ``finalize`` çağrılır."""
@@ -332,6 +340,7 @@ def install(release: ReleaseInfo, target: Path, work: Path, on_progress=None, on
         if on_phase:
             on_phase("extract")
         t0 = time.monotonic()
+        target = _install_dir(target)
         target.mkdir(parents=True, exist_ok=True)
         report.files = extract(archive, target, on_file, cancel)
         report.extract_seconds = time.monotonic() - t0

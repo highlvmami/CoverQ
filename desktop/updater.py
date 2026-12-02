@@ -174,8 +174,32 @@ def _detached_flags(breakaway: bool = True) -> int:
     return flags
 
 
+EXE_NAME = "CoverQ.exe"
+
+
+def _safe_command(cmd: list[str], cwd: Path) -> tuple[list[str], Path]:
+    """Başlatılacak komutu doğrular: yalnızca var olan CoverQ.exe, kabuk kullanılmadan,
+    güncelleme bayrağı, var olan klasör yolları ve süreç numarası kabul edilir."""
+    exe = Path(cmd[0]).resolve()
+    if exe.name != EXE_NAME or not exe.is_file():
+        raise ValueError(f"Beklenmeyen program: {exe}")
+    args = [str(exe)]
+    for arg in cmd[1:]:
+        if arg == APPLY_FLAG or arg.isdigit():
+            args.append(arg)
+        elif Path(arg).resolve().is_dir():
+            args.append(str(Path(arg).resolve()))
+        else:
+            raise ValueError(f"Beklenmeyen argüman: {arg}")
+    folder = Path(cwd).resolve()
+    if not folder.is_dir():
+        raise ValueError(f"Klasör yok: {folder}")
+    return args, folder
+
+
 def _spawn_detached(cmd: list[str], cwd: Path) -> subprocess.Popen:
     """Çağıran süreç kapansa da yaşayan ayrı bir süreç başlatır."""
+    cmd, cwd = _safe_command(cmd, cwd)
     try:
         return subprocess.Popen(cmd, cwd=cwd, creationflags=_detached_flags(True),
                                 close_fds=True, stdin=subprocess.DEVNULL,
@@ -216,9 +240,12 @@ def copy_tree(src: Path, dst: Path, retries: int = 30, delay: float = 1.0,
     Kopyalanamayan dosyaların göreli yollarını döndürür.
     """
     failed = []
+    src, dst = Path(os.path.realpath(src)), Path(os.path.realpath(dst))
     for path in sorted(src.rglob("*")):
         rel = path.relative_to(src)
-        target = dst / rel
+        target = Path(os.path.realpath(dst / rel))
+        if not target.is_relative_to(dst):
+            raise ValueError(f"Klasör dışına yazma engellendi: {rel}")
         if path.is_dir():
             target.mkdir(parents=True, exist_ok=True)
             continue

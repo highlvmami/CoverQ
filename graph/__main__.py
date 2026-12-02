@@ -10,6 +10,7 @@ import argparse
 from pathlib import Path
 
 from core.datasets import get_humaneval, load_source_file
+from core.safe_path import safe_path
 from core.logger import get_logger
 from graph.ast_graph import build_ast_graph
 from graph.cfg_builder import build_cfgs, cyclomatic_complexity
@@ -27,7 +28,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sample = load_source_file(args.kaynak) if args.kaynak.endswith(".py") \
         else get_humaneval(args.kaynak)
-    out = Path(args.out)
+    out = safe_path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     stem = sample.task_id.replace("/", "_").removesuffix(".py")
 

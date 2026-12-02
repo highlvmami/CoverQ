@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from core.config import Config
+from core.safe_path import safe_path
 
 
 @dataclass(frozen=True)
@@ -56,7 +57,7 @@ def get_humaneval(task_id: str | int) -> CodeSample:
 
 def load_source_file(path: str | Path) -> CodeSample:
     """Kullanıcının yüklediği tek bir .py dosyasını okur."""
-    path = Path(path)
+    path = safe_path(path)
     return CodeSample(task_id=path.name, source=path.read_text(encoding="utf-8"))
 
 

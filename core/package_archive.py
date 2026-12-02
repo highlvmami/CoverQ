@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import IO, Callable, Iterator
 
+from core.safe_path import safe_path
+
 EXE_NAME = "CoverQ.exe"
 PREFERRED_SUFFIXES = ("windows.tar.xz", "windows.zip")
 PAKET_BILGI = ".coverq-paket.json"
@@ -63,7 +65,7 @@ def archive_name(url: str) -> str:
 
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
-    with open(path, "rb") as fh:
+    with open(safe_path(path), "rb") as fh:
         while chunk := fh.read(1 << 20):
             h.update(chunk)
     return h.hexdigest()

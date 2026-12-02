@@ -10,6 +10,7 @@ import argparse
 from pathlib import Path
 
 from core.datasets import get_humaneval, load_source_file
+from core.safe_path import safe_path
 from rl.pipeline import generate_tests
 
 
@@ -41,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Doğrulama      : {v.status.value}, cover rate %{v.cover_rate:.1f}, "
               f"dal %{100 * v.branch_rate:.1f}, {v.passed}/{v.tests_total} test geçti")
     if args.out:
-        Path(args.out).write_text(run.test_code, encoding="utf-8")
+        safe_path(args.out).write_text(run.test_code, encoding="utf-8")
         print(f"Test dosyası   : {args.out}")
     else:
         print("\n" + run.test_code)

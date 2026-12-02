@@ -14,7 +14,7 @@ ERROR, WARNING, SUCCESS, INFO = "error", "warning", "success", "info"
 KIND_TEXT = {ERROR: "Hata", WARNING: "Uyarı", SUCCESS: "Başarılı", INFO: "Bilgi"}
 KIND_COLOR = {ERROR: "#C92A2A", WARNING: "#E8590C", SUCCESS: "#2B8A3E", INFO: "#5B6272"}
 
-_LINE = re.compile(r"^(\d{4}-\d\d-\d\d[ T][\d:,.]+)\s*\|\s*(\w+)\s*\|\s*([^|]+?)\s*\|\s?(.*)$")
+_LINE = re.compile(r"^(\d{4}-\d\d-\d\d[ T][\d:,.]+) *\| *(\w+) *\|([^|]*)\| ?(.*)$")
 _FAIL = re.compile(r"Çalıştırma: (?!ok\b)|başarısız|hata|failed|error|exception|traceback|"
                    r"zaman aşımı:|derlenemedi", re.I)
 _OK = re.compile(r"Çalıştırma: ok\b|\btamam\b|başarı|geçti|yayınlandı|kuruldu|"

@@ -10,6 +10,7 @@ import pandas as pd
 
 from batch.datasets import ROLE_TEXT, dataset_role
 from batch.evaluate import SampleResult
+from core.safe_path import safe_path
 from core.config import Config
 from core.i18n import language, tr
 
@@ -102,7 +103,7 @@ def save_report(results: list[SampleResult], out_dir: str | Path | None = None) 
     summary = summarize(results)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     name = summary.get("dataset", "rapor")
-    out = Path(out_dir) if out_dir else Config().reports_dir / f"{name}_{stamp}"
+    out = safe_path(out_dir) if out_dir else Config().reports_dir / f"{name}_{stamp}"
     out.mkdir(parents=True, exist_ok=True)
     df = to_frame(results)
     paths = {

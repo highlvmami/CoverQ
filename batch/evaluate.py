@@ -97,7 +97,7 @@ def evaluate_sample(dataset: str, sample: CodeSample, episodes: int | None = Non
         sample = replace(sample, source=absolutize_imports(sample.source, sample.module_path))
     try:
         comp = compile_check({f"{module}.py": sample.source})
-        res.compiled = comp.rate == 1.0
+        res.compiled = not comp.errors
         if not res.compiled:
             res.status, res.error = "compile_error", comp.errors[0].message
             return res
@@ -151,7 +151,7 @@ def evaluate_sample(dataset: str, sample: CodeSample, episodes: int | None = Non
 
         test_code = "\n\n".join(parts)
         tests = {f"test_{module}.py": test_code}
-        res.tests_compiled = compile_check(tests).rate == 1.0
+        res.tests_compiled = not compile_check(tests).errors
         run = run_tests({f"{module}.py": sample.source}, tests)
         res.cover_rate = run.cover_rate
         res.branch_rate = round(100 * run.branch_rate, 2)

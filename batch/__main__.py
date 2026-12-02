@@ -15,6 +15,7 @@ import logging
 from pathlib import Path
 
 from batch.datasets import list_datasets, load_dataset
+from core.safe_path import UnsafePathError, safe_path
 from batch.evaluate import SampleResult, evaluate_dataset
 from batch.report import save_report
 
@@ -44,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     logging.getLogger("coverq").setLevel("WARNING")
-    samples = load_dataset(args.dataset, args.path, args.limit)
+    samples = load_dataset(args.dataset, safe_path(args.path) if args.path else None, args.limit)
     if args.exclude:
         from batch.datasets import same_instance
         skip = {s.task_id for s in load_dataset(args.exclude)}
@@ -58,6 +59,11 @@ def main(argv: list[str] | None = None) -> int:
 
     # Her biten örnek ara sonuç dosyasına yazılır; koşu yarıda kalırsa --resume ile
     # yalnızca kalan örnekler değerlendirilir.
+    if args.out:
+        try:
+            args.out = str(safe_path(args.out))
+        except UnsafePathError as exc:
+            parser.error(str(exc))
     checkpoint = Path(args.out) / "ara_sonuclar.jsonl" if args.out else None
     done: list[SampleResult] = []
     if args.resume:

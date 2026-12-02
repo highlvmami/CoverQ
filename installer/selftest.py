@@ -6,13 +6,16 @@ Exe'den çıkarılan bir modül eksikse burada ortaya çıkar.
 """
 from __future__ import annotations
 
+import os
 import tempfile
 import traceback
 from pathlib import Path
 
 
 def run(args: list[str]) -> int:
-    archive, target, out = Path(args[0]), Path(args[1]), Path(args[2])
+    archive, target, out = (Path(os.path.realpath(a)) for a in args[:3])
+    if not archive.is_file() or out.is_dir():
+        raise SystemExit("Kullanım: --self-test <paket dosyası> <hedef klasör> <sonuç.txt>")
     lines = []
     try:
         import tkinter as tk
@@ -32,7 +35,8 @@ def run(args: list[str]) -> int:
         work = Path(tempfile.mkdtemp(prefix="coverq_selftest_"))
         report = core.install(release, target, work)
         core.finalize(report, desktop=False, start_menu=False)
-        assert (target / core.EXE_NAME).exists(), "CoverQ.exe kurulmadı"
+        if not (target / core.EXE_NAME).exists():
+            raise RuntimeError("CoverQ.exe kurulmadı")
         lines.append(f"kurulum: {len(report.files)} dosya, {core.human_size(report.total_size)}")
         code = 0
     except BaseException:  # noqa: BLE001 - her hatayı rapora yaz

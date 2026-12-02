@@ -17,6 +17,18 @@ from pathlib import Path
 POLL = 0.02
 
 
+def _checked(cmd: list[str]) -> list[str]:
+    """Alt süreç komutunu doğrular: ilk öğe var olan bir Python yorumlayıcısı olmalı,
+    argümanlar seçenek gibi görünmemeli (kabuk kullanılmaz)."""
+    exe = Path(cmd[0]).resolve()
+    if not exe.is_file():
+        raise RuntimeError(f"Yorumlayıcı bulunamadı: {exe}")
+    args = [str(a) for a in cmd[1:]]
+    if any(a.startswith("-") and not a.lstrip("-").isdigit() for a in args):
+        raise RuntimeError("Beklenmeyen komut argümanı")
+    return [str(exe), *args]
+
+
 def run_resumable(cmd: list[str], cwd: Path, out_file: Path, n_items: int,
                   item_timeout: float = 3.0, total_timeout: float = 120.0,
                   timeout_record=None) -> list:
@@ -33,7 +45,7 @@ def run_resumable(cmd: list[str], cwd: Path, out_file: Path, n_items: int,
         start = len(results)
         if out_file.exists():
             out_file.unlink()
-        proc = subprocess.Popen([*cmd, str(start)], cwd=cwd, stdout=subprocess.DEVNULL,
+        proc = subprocess.Popen([*_checked(cmd), str(start)], cwd=cwd, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
         seen = 0
         last_progress = time.perf_counter()

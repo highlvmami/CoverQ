@@ -19,6 +19,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.safe_path import safe_path
 from core.config import Config
 from core.datasets import CodeSample, humaneval_pytest, load_humaneval
 
@@ -105,6 +106,7 @@ def _pick(row: dict, keys: tuple[str, ...]) -> str | None:
 
 
 def _rows_from_file(path: Path) -> list[dict]:
+    path = safe_path(path)
     if path.suffix == ".parquet":
         import pandas as pd
         return pd.read_parquet(path).to_dict(orient="records")
