@@ -308,6 +308,12 @@ pytest
   [docs/white-box-testleri.md](docs/white-box-testleri.md).
 * **SonarQube:** `sonar-project.properties` ve `.github/workflows/sonarqube.yml`. Her push'ta
   testler dal kapsamıyla çalışır, `coverage.xml` SonarQube'a gönderilir.
+* **SonarCloud sonucu (2 Aralık 2026):** Quality gate geçti; güvenlik, güvenilirlik ve bakım
+  kolaylığı A, açık sorun yok, kod tekrarı %0. İlk analizdeki 22 bulgu (yol doğrulama, alt süreç
+  komutu, regex, CI bağımlılık sabitleme vb.) düzeltildi. Kasıtlı hatalı demo dosyaları
+  (`data/ornekler/`) analiz dışıdır (`.sonarcloud.properties`).
+
+  ![SonarCloud özeti](docs/screenshots/sonarqube.png)
 
 ## Proje düzeni
 
