@@ -21,7 +21,7 @@ from batch.evaluate import SampleResult, evaluate_dataset
 from batch.report import save_report
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Veri setinde toplu değerlendirme yapar.")
     parser.add_argument("dataset", nargs="?", help="Veri seti adı (ör. HumanEval)")
     parser.add_argument("--path", help="Veri seti dosyası veya klasörü")
@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
         for d in list_datasets():
             state = "hazır" if d.available else "yok"
             print(f"{d.name:<22} {d.role_text:<26} {state:<5} {d.location}")
-        return 0
+        return
 
     logging.getLogger("coverq").setLevel("WARNING")
     samples = load_dataset(args.dataset, safe_path(args.path) if args.path else None, args.limit)
@@ -107,8 +107,7 @@ def main(argv: list[str] | None = None) -> int:
           f"{s['random_tests_avg']} test")
     for kind, path in paths.items():
         print(f"  {kind:<12} {path}")
-    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()
