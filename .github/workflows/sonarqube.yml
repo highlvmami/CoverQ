@@ -21,7 +21,7 @@ jobs:
           python-version: "3.13"
 
       - name: Bağımlılıklar
-        run: pip install --only-binary :all: -r requirements-lock.txt
+        run: "pip install --only-binary :all: -r requirements-lock.txt"
 
       - name: Testler ve dal kapsamı
         run: |
