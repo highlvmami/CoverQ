@@ -345,4 +345,6 @@ pytest
 
 ## Proje yönetimi
 
-Görevler GitHub Issues ve GitHub Projects panosunda (To do, Doing, Done) takip edilir. Teslim: 24 Aralık 2026.
+Görevler GitHub Issues ve GitHub Projects panosunda (To do, Doing, Done) takip edilir: [CoverQ TaskBoard](https://github.com/users/highlvmami/projects/3). Teslim: 24 Aralık 2026.
+
+![CoverQ TaskBoard](docs/screenshots/taskboard.png)
