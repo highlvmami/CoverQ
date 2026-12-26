@@ -18,7 +18,8 @@ import streamlit as st  # noqa: E402
 
 import html  # noqa: E402
 
-from core.datasets import CodeSample, humaneval_pytest, load_examples, load_humaneval  # noqa: E402
+from core.datasets import (CodeSample, decode_source, humaneval_pytest,  # noqa: E402
+                           load_examples, load_humaneval, module_name)
 from core.runner import STATUS_TEXT, RunResult, RunStatus, run_tests  # noqa: E402
 from graph.ast_graph import build_ast_graph  # noqa: E402
 from graph.cfg_builder import build_cfgs, cyclomatic_complexity  # noqa: E402
@@ -109,9 +110,10 @@ def _select_source() -> CodeSample | None:
         if uploaded is None:
             return None
         return CodeSample(task_id=uploaded.name,
-                          source=uploaded.getvalue().decode("utf-8", errors="replace"))
+                          source=decode_source(uploaded.getvalue()))
     code = st.sidebar.text_area(T("Python kodu"), height=260,
                                 placeholder="def topla(a, b):\n    return a + b")
+    code = code.removeprefix("\ufeff")
     return CodeSample(task_id=T("yapıştırılan kod"), source=code) if code.strip() else None
 
 
@@ -208,7 +210,7 @@ def _metrics_tab(sample: CodeSample) -> None:
 
 
 def _module_name(sample: CodeSample) -> str:
-    return sample.task_id if sample.task_id.endswith(".py") else "solution.py"
+    return f"{module_name(sample.task_id)}.py" if sample.task_id.endswith(".py") else "solution.py"
 
 
 def _highlighted_code(source: str, covered: set[int], missing: set[int], start: int = 1) -> str:
@@ -268,7 +270,7 @@ def _collect_tests(sample: CodeSample, module: str, key: str = "cov") -> dict[st
         tests = {}
         for f in uploaded or []:
             name = f.name if f.name.startswith("test_") else f"test_{f.name}"
-            tests[name] = f.getvalue().decode("utf-8", errors="replace")
+            tests[name] = decode_source(f.getvalue())
         return tests
     st.caption(T("Kaynak kod `{module}` modülü olarak içe aktarılabilir.",
                  module=module.removesuffix('.py')))

@@ -3,5 +3,5 @@
 Bu sayı main dalında değiştiğinde GitHub Actions Windows paketini derleyip
 ``v<sürüm>`` olarak yayınlar; masaüstü uygulaması açılışta bu sürümle karşılaştırır.
 """
-__version__ = "1.3.0"
+__version__ = "1.3.1"
 REPOSITORY = "highlvmami/CoverQ"
