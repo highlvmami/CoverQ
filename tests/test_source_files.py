@@ -44,6 +44,11 @@ def test_full_analysis_with_unusual_file_name(file_name):
     assert result.mutation_score > 0
 
 
+def test_decode_source_normalizes_line_endings():
+    assert decode_source(SOURCE.replace("\n", "\r\n").encode("utf-8")) == SOURCE
+    assert decode_source(SOURCE.replace("\n", "\r").encode("utf-8")) == SOURCE
+
+
 def test_loaders_accept_bom(tmp_path):
     data = codecs.BOM_UTF8 + SOURCE.encode("utf-8")
     file = tmp_path / "bomlu dosya.py"
