@@ -207,6 +207,24 @@ EN: dict[str, str] = {
     "Sabit değiştirme": "Constant replacement",
     "Return değeri": "Return value",
     "Atamalı operatör": "Augmented assignment",
+    # --- optimum test ve hata tahmini ---
+    "Optimum test (tahmin)": "Optimum tests (estimate)",
+    "Testlerden sonra tahmini hata": "Estimated bugs after testing",
+    "Kontrol akış grafiğindeki bütün dallardan geçmek için gereken en az test sayısı; kod "
+    "çalıştırılmadan hesaplanır":
+        "Minimum number of tests needed to go through every branch of the control flow graph; "
+        "computed without running the code",
+    "Halstead tahmini: hacim / 3000": "Halstead estimate: volume / 3000",
+    "Tahmini hata × (1 − mutation score)": "Estimated bugs × (1 − mutation score)",
+    "Optimum test sayısı ve tahmini hata": "Optimum test count and estimated bugs",
+    "Kontrol akış grafiğine göre bütün dalları kapsamak için örnek başına tahminen ortalama "
+    "**{o}** test yeterli; ajan **{rl}** test seçti.":
+        "According to the control flow graph, about **{o}** tests per sample are enough "
+        "on average to cover every branch; the agent selected **{rl}**.",
+    "Halstead'e göre mutation testi yapılan kodda toplam **{b}** hata bekleniyor; mutation "
+    "score'a göre üretilen testlerden sonra bunun **{k}** kadarı kalır.":
+        "Halstead predicts **{b}** bugs in total in the mutation-tested code; judging by the "
+        "mutation score, about **{k}** of them remain after the generated tests.",
     # --- toplu değerlendirme ---
     "Toplu değerlendirme": "Batch evaluation",
     "Seçilen veri setindeki her örnek için metrikler, RL ile test üretimi, cover rate, dal "
@@ -216,7 +234,7 @@ EN: dict[str, str] = {
     "Veri seti": "Dataset",
     "bulunamadı": "not found",
     "Veri seti bulunamadı.": "Dataset not found.",
-    "Veri seti dosyası (.zip, .parquet, .jsonl, .json)": "Dataset file (.zip, .parquet, .jsonl, .json)",
+    "Veri seti dosyası (.xlsx, .zip, .parquet, .jsonl, .json)": "Dataset file (.xlsx, .zip, .parquet, .jsonl, .json)",
     "Örnek sayısı": "Number of samples",
     "Bölüm (episode)": "Episodes",
     "Paralel iş": "Parallel jobs",

@@ -82,6 +82,7 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 | **US4** | Proje ve test kodu yükleme, cover rate ve test sayısını gösteren arayüz: KPI kartları, ilerleme çubukları, halka grafikler ve analiz adımları kutusu | ✅ |
 | **US5** | Mutation score (7 operatör: aritmetik, karşılaştırma, mantıksal, tekli, sabit, return, atamalı), test çalışma süresi ve compilation rate | ✅ |
 | **US6** | Veri seti bazlı toplu değerlendirme, CSV ve HTML rapor | ✅ |
+| | Koddan tahmin: optimum test sayısı (kontrol akış grafiğinden) ve testlerden önce/sonra beklenen hata sayısı (Halstead + mutation score) | ✅ |
 | | Üretilen testleri dışa aktarma: tek, temiz pytest dosyası (.py) ya da kaynak kod + testler + çalıştırma talimatı içeren .zip paketi | ✅ |
 | | Analiz geçmişi: her koşu kaydedilir; skor trendi grafiği, iki koşuyu ölçüm ölçüm karşılaştırma, CSV dışa aktarma | ✅ |
 | | Sunuma hazır rapor: tek kod analizi için HTML ve PDF (skor, yorum, mutantlar, kaynak kod, testler), toplu değerlendirme için PDF; ek paket gerektirmez | ✅ |
@@ -100,6 +101,7 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 - **Karşılaştırma.** Aynı havuzdan rastgele seçim 100 kez tekrarlanır; aynı test sayısıyla ulaşılan kapsam ve en yüksek kapsama ulaşmak için gereken test sayısı raporlanır. HumanEval'in 164 probleminde RL ortalama 1.8 testle, rastgele seçim 3.7 testle aynı kapsama ulaşıyor.
 - **Ölçüm.** Seçilen testler `pytest` + `coverage.py` ile ayrı bir süreçte, zaman aşımıyla çalıştırılır.
 - **Mutation testing.** Koda mutmut'taki operatörlerle aynı mantıkta küçük hatalar eklenir (`<` → `<=`, `+` → `-`, `and` → `or`, `85` → `86`, `return x` → `return None` ...). Testlerden en az biri başarısız olursa mutant "öldürülmüş" sayılır; `mutation score = öldürülen / toplam`. Mutmut 3 Windows'ta çalışmadığından CoverQ kendi AST tabanlı motorunu kullanır; tüm mutantlar tek bir alt süreçte çalışır, sonsuz döngüye giren mutantlar "zaman aşımı" olarak kesilir.
+- **Optimum test sayısı ve hata tahmini.** Bir test, kontrol akış grafiğinde girişten çıkışa giden bir yürüyüştür; bütün dallardan en az bir kez geçmek için gereken en az yürüyüş sayısı en küçük akış problemi olarak çözülür (`metrics/estimate.py`) ve kod çalıştırılmadan bulunur. Üst sınır cyclomatic complexity'dir. Tahmin yalnızca dal kapsamını hedefler; mutant öldürmek için daha fazla test gerekebilir, özyinelemeli fonksiyonlarda daha azı yetebilir. Beklenen hata sayısı Halstead'in `hacim / 3000` değeridir; testlerden sonra kalması beklenen hata `tahmini hata × (1 − mutation score)` ile hesaplanır.
 - **Compilation rate.** Python'da derleme, kaynağın bytecode'a çevrilebilmesidir (`py_compile` ile aynı adım). Kaynak ve test dosyalarından derlenebilenlerin oranı raporlanır.
 - **Toplu değerlendirme.** Her örnekte modül fonksiyonları ve sınıf metotları (en fazla 8) için RL ile test üretilir, testler tek dosyada birleştirilip ölçülür. Takılan bir girdi ya da mutant (ör. çok büyük sayılarla hesap) yalnızca o öğe için zaman aşımı sayılır; alt süreç bir sonraki öğeden yeniden başlar ve koşu devam eder. Bir örnekteki hata yalnızca o satıra yazılır.
 
@@ -117,6 +119,24 @@ Projede büyük dil modeli (LLM) kullanılmaz; test seçimi tamamen kendi yazdı
 | Toplam süre (4 paralel iş) | 516 sn |
 
 `python -m batch HumanEval --workers 4` ile yeniden üretilebilir; RL 200 bölüm eğitilir, rastgele tohum 42'dir.
+
+### 67_Python_Code_Small sonuçları (67 örnek)
+
+Bağımsız dış test. Veri seti, her satırında bir fonksiyon bulunan `67_Phython_Code_Small_DataSet.xlsx` dosyasından doğrudan okunur.
+
+| Ölçüm | Değer |
+|---|---|
+| Ölçülen örnek | 64 / 67 (1'i derlenemiyor, 2'sinde test üretilebilecek fonksiyon yok) |
+| Compilation rate (kaynak / üretilen testler) | %98.51 / %100 |
+| Cover rate (satır) | %98.09 (57 örnekte %100) |
+| Dal kapsamı | %96.63 |
+| Mutation score | %32.95 |
+| Test sayısı: RL / rastgele seçim (aynı kapsam için) | 2.2 / 3.74 |
+| Optimum test sayısı (koddan tahmin) | 1.70 |
+| Üretilen testlerin geçme oranı | %100 |
+| Örneklerin toplam işlem süresi | 94 sn (4 paralel işle yaklaşık 25 sn) |
+
+`python -m batch 67_Python_Code_Small --workers 4` ile yeniden üretilebilir (200 bölüm, tohum 42). Derlenemeyen örnek `lower_case`: `try` satırından sonra girinti eksik. Test üretilemeyen iki örnek (`mean`, `sums`) yalnızca `*args` parametresi alıyor. Mutation score düşük, çünkü fonksiyonların çoğu sonucu döndürmek yerine `print` ile ekrana yazıyor; üretilen testler dönüş değerini denetlediğinden çıktıyı değiştiren mutantlar yakalanmıyor. Değer döndüren 24 fonksiyonda skor ortalama %83.35, yalnızca ekrana yazan 40 fonksiyonda %2.71.
 
 ### TestGenEvalLite sonuçları (160 örnek)
 
@@ -188,7 +208,7 @@ Veri sızıntısını önlemek için roller baştan sabittir (`core/config.py`):
 HumanEval (164 problem, MIT lisansı) `data/humaneval/` altında repoyla birlikte gelir. Diğer veri setleri `data/raw/<ad>/` altına konur ve repoya eklenmez:
 
 - **TestGenEval / TestGenEvalLite**: Hugging Face'ten indirilen `.parquet` veya `.jsonl` dosyası. Kaynak kod `code_src`, test `test_src` alanından okunur.
-- **67_Python_Code_Small**: `.py` dosyalarından oluşan klasör ya da `.zip`. Aynı klasördeki `test_<ad>.py` o dosyanın testi sayılır.
+- **67_Python_Code_Small**: her satırında bir fonksiyon bulunan `.xlsx` dosyası, `.py` dosyalarından oluşan klasör ya da `.zip`. Aynı klasördeki `test_<ad>.py` o dosyanın testi sayılır.
 
 ## Kurulum
 
@@ -249,7 +269,7 @@ Kenar çubuğundan bir HumanEval problemi ya da hazır örnek seç, bir `.py` do
 
 Kenar çubuğundaki **Tüm analizleri çalıştır** düğmesi seçilen koda bütün ölçümleri tek seferde uygular ve sonuçları **Genel bakış** sekmesinde gösterir. CoverQ skoru varsayılan olarak `0.40 · satır kapsamı + 0.20 · dal kapsamı + 0.30 · mutation score + 0.10 · testlerin geçme oranı` ile hesaplanır (ağırlıklar Ayarlar'dan değiştirilebilir); özet JSON/CSV, üretilen testler .py olarak indirilebilir.
 
-**Toplu rapor** sekmesinde veri setini ve örnek sayısını seçip **Değerlendirmeyi başlat** ile tüm örnekleri ölçersin. Bilgisayarda bulunmayan veri setleri için dosya (.zip, .parquet, .jsonl) yükleyebilirsin.
+**Toplu rapor** sekmesinde veri setini ve örnek sayısını seçip **Değerlendirmeyi başlat** ile tüm örnekleri ölçersin. Bilgisayarda bulunmayan veri setleri için dosya (.xlsx, .zip, .parquet, .jsonl) yükleyebilirsin.
 
 **RL test üretimi** sekmesinde hedef fonksiyonu seçip **RL ile test üret** ile ajanı eğitirsin; seçilen testler, eğitim grafikleri ve indirilebilir pytest dosyası gösterilir.
 
@@ -280,7 +300,7 @@ Komut satırından bir veri setinin tamamını değerlendir (rapor `reports/<ver
 python -m batch --list                              # veri setleri ve bulunup bulunmadıkları
 python -m batch HumanEval --workers 4               # 164 problemin tamamı
 python -m batch TestGenEvalLite --limit 50          # data/raw/TestGenEvalLite/ altındaki dosya
-python -m batch 67_Python_Code_Small --path kod.zip --no-mutation
+python -m batch 67_Python_Code_Small --path 67_Phython_Code_Small_DataSet.xlsx
 ```
 
 Komut satırından HumanEval'deki bir problemin ya da kendi dosyanın grafiğini çiz:
@@ -339,6 +359,7 @@ pytest
 | `evaluation/mutation.py` | Mutant üretimi ve mutation score |
 | `evaluation/compilation.py` | Compilation rate ve test süresi |
 | `metrics/code_metrics.py` | Modül ve fonksiyon bazında kod metrikleri |
+| `metrics/estimate.py` | Optimum test sayısı ve kalan hata tahmini |
 | `ui/app.py` | Streamlit arayüzü |
 | `ui/settings_panel.py` | Ayarlar düğmesi ve penceresi |
 | `tests/` | pytest ile white box testler |

@@ -49,7 +49,9 @@ COLUMN_TEXT = {
     "dataset": "Veri seti", "sample_id": "Örnek", "status": "Durum", "error": "Hata",
     "compiled": "Derlendi", "functions": "Fonksiyon", "loc": "LOC", "sloc": "SLOC",
     "cc_avg": "Ort. CC", "cc_max": "Maks. CC", "mi": "MI", "rl_functions": "RL fonksiyon",
-    "rl_tests": "RL test", "random_tests": "Rastgele test", "tests_compiled": "Test derlendi",
+    "rl_tests": "RL test", "random_tests": "Rastgele test",
+    "optimum_tests": "Optimum test (tahmin)", "est_bugs": "Tahmini hata",
+    "est_bugs_left": "Testlerden sonra tahmini hata", "tests_compiled": "Test derlendi",
     "cover_rate": "Cover rate %", "branch_rate": "Dal kapsamı %", "tests_passed": "Geçen",
     "tests_failed": "Kalan", "test_time_ms": "Test süresi (ms)",
     "mutation_score": "Mutation score %", "mutants": "Mutant",
@@ -73,6 +75,7 @@ def summarize(results: list[SampleResult]) -> dict:
     ok = df[df["status"] == "ok"]
     evaluated = df[df["rl_tests"] > 0]
     own = df["own_cover_rate"].dropna()
+    measured = df[df["est_bugs_left"].notna()]
     name = str(df["dataset"].iloc[0])
     return {
         "dataset": name,
@@ -90,6 +93,9 @@ def summarize(results: list[SampleResult]) -> dict:
         if (evaluated["mutants"] > 0).any() else 0.0,
         "rl_tests_avg": round(evaluated["rl_tests"].mean(), 2) if len(evaluated) else 0.0,
         "random_tests_avg": round(evaluated["random_tests"].mean(), 2) if len(evaluated) else 0.0,
+        "optimum_tests_avg": round(evaluated["optimum_tests"].mean(), 2) if len(evaluated) else 0.0,
+        "est_bugs_total": round(measured["est_bugs"].sum(), 2),
+        "est_bugs_left_total": round(measured["est_bugs_left"].sum(), 2),
         "test_pass_rate": round(100 * evaluated["tests_passed"].sum()
                                 / max(1, (evaluated["tests_passed"] + evaluated["tests_failed"]).sum()), 2),
         "test_time_ms_avg": round(evaluated["test_time_ms"].mean(), 3) if len(evaluated) else 0.0,
@@ -126,6 +132,18 @@ def markdown_bold(text: str) -> str:
     return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(str(text)))
 
 
+def _estimate_text(s: dict) -> str:
+    text = tr("Kontrol akış grafiğine göre bütün dalları kapsamak için örnek başına tahminen "
+              "ortalama **{o}** test yeterli; ajan **{rl}** test seçti.",
+              o=s["optimum_tests_avg"], rl=s["rl_tests_avg"])
+    if s["est_bugs_total"]:
+        text += " " + tr("Halstead'e göre mutation testi yapılan kodda toplam **{b}** hata "
+                         "bekleniyor; mutation score'a göre üretilen testlerden sonra bunun "
+                         "**{k}** kadarı kalır.", b=s["est_bugs_total"],
+                         k=s["est_bugs_left_total"])
+    return text
+
+
 def interpret_batch(s: dict) -> list[tuple[str, str]]:
     """Toplu sonuçların paragraf halinde yorumu (başlık, metin)."""
     if not s.get("samples"):
@@ -145,6 +163,8 @@ def interpret_batch(s: dict) -> list[tuple[str, str]]:
                     if rl < rnd else
                     tr("Rastgele seçim de benzer sayıda testle ({rnd}) aynı kapsama ulaşıyor; "
                        "bu veri setinde girdi seçimi zor değil.", rnd=rnd)))
+    if s.get("optimum_tests_avg"):
+        out.append((tr("Optimum test sayısı ve tahmini hata"), _estimate_text(s)))
     gap = s["cover_rate"] - s["mutation_score"]
     out.append((tr("Kapsam ve mutation score"),
                 tr("Kapsam ile mutation score arasındaki fark **{g} puan**. Kapsam satırların "
@@ -233,7 +253,7 @@ def render_html(summary: dict, df: pd.DataFrame) -> str:
         f'{_bar(r.mutation_score, ACCENT if r.mutation_score >= 80 else WARN)}'
         f'<span>%{r.mutation_score:.0f}</span></div></td></tr>' for r in worst.itertuples())
 
-    cols = ["sample_id", "status", "functions", "cc_max", "rl_tests", "random_tests", "cover_rate",
+    cols = ["sample_id", "status", "functions", "cc_max", "rl_tests", "random_tests", "optimum_tests", "cover_rate",
             "branch_rate", "mutation_score", "own_cover_rate", "test_time_ms", "duration", "error"]
     table = df[cols].rename(columns=_columns()).to_html(index=False, classes="full",
                                                           na_rep="-", border=0, escape=True)

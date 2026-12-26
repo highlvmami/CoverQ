@@ -30,7 +30,8 @@ from evaluation.mutation import STATUS_TEXT as MUTANT_TEXT  # noqa: E402
 from rl.executor import ExecutionError  # noqa: E402
 from rl.candidates import testable_targets  # noqa: E402
 from rl.pipeline import RLRun, generate_tests  # noqa: E402
-from batch.datasets import list_datasets, load_dataset, load_folder_dataset, load_table_dataset  # noqa: E402
+from batch.datasets import (list_datasets, load_dataset, load_folder_dataset,  # noqa: E402
+                            load_table_dataset, load_xlsx_dataset)
 from batch.evaluate import evaluate_dataset  # noqa: E402
 from batch.interpret import interpret  # noqa: E402
 from batch.overview import SCORE_TEXT, SCORE_WEIGHTS, FullAnalysis, analyze_sample  # noqa: E402
@@ -590,13 +591,15 @@ def _suggestions(sample: CodeSample, report, test_code: str, key: str) -> None:
 
 
 def _upload_dataset(upload, limit: int) -> list[CodeSample]:
-    """Yüklenen .zip / .parquet / .jsonl / .json dosyasını geçici klasöre yazıp okur."""
+    """Yüklenen .xlsx / .zip / .parquet / .jsonl / .json dosyasını geçici klasöre yazıp okur."""
     import tempfile
     folder = Path(tempfile.mkdtemp(prefix="coverq_ds_"))
     path = folder / upload.name
     path.write_bytes(upload.getvalue())
     if path.suffix == ".zip":
         return load_folder_dataset(path, limit)
+    if path.suffix.lower() == ".xlsx":
+        return load_xlsx_dataset(path, limit)
     return load_table_dataset(path, limit)
 
 
@@ -615,8 +618,8 @@ def _batch_tab() -> None:
     upload = None
     if not info.available:
         st.warning(info.hint or T("Veri seti bulunamadı."))
-        upload = st.file_uploader(T("Veri seti dosyası (.zip, .parquet, .jsonl, .json)"),
-                                  type=["zip", "parquet", "jsonl", "json"], key="batch_up")
+        upload = st.file_uploader(T("Veri seti dosyası (.xlsx, .zip, .parquet, .jsonl, .json)"),
+                                  type=["xlsx", "zip", "parquet", "jsonl", "json"], key="batch_up")
     c1, c2, c3 = st.columns(3)
     limit = c1.number_input(T("Örnek sayısı"), min_value=1, max_value=5000, value=10,
                             key="batch_n")
@@ -888,6 +891,21 @@ def _score_donut(score: float):
                   T("CoverQ skoru / 100"))
 
 
+def _estimate_row(a) -> None:
+    """Koddan tahmin edilen optimum test ve hata sayıları."""
+    if not a.optimum_tests or a.metrics is None:
+        return
+    cols = st.columns(3)
+    kpi(cols[0], T("Optimum test (tahmin)"), a.optimum_tests,
+        help=T("Kontrol akış grafiğindeki bütün dallardan geçmek için gereken en az test "
+               "sayısı; kod çalıştırılmadan hesaplanır"))
+    kpi(cols[1], T("Tahmini hata"), f"{a.metrics.h_bugs:.2f}",
+        help=T("Halstead tahmini: hacim / 3000"))
+    left = a.est_bugs_left
+    kpi(cols[2], T("Testlerden sonra tahmini hata"), "-" if left is None else f"{left:.2f}",
+        help=T("Tahmini hata × (1 − mutation score)"))
+
+
 def _overview_tab(sample: CodeSample) -> None:
     a = _full_for(sample)
     if a is None:
@@ -930,6 +948,7 @@ def _overview_tab(sample: CodeSample) -> None:
         pct=100 * a.tests / a.random_tests if a.random_tests else None,
         help=T("Aynı kapsama ulaşmak için RL ajanının ve rastgele seçimin gerektirdiği "
                "test sayısı"))
+    _estimate_row(a)
 
     st.subheader(T("Adım adım sonuçlar"))
     steps_df = pd.DataFrame([{T("Adım"): T(s.name),
@@ -942,7 +961,8 @@ def _overview_tab(sample: CodeSample) -> None:
         st.subheader(T("Fonksiyon bazında"))
         funcs = pd.DataFrame([{
             T("Fonksiyon"): f.name, T("Aday girdi"): f.candidates, T("RL test"): f.tests,
-            T("Rastgele test"): f.random_tests, T("Hedef satır kapsamı %"): f.coverage,
+            T("Rastgele test"): f.random_tests,
+            T("Optimum test (tahmin)"): f.optimum_tests, T("Hedef satır kapsamı %"): f.coverage,
             T("Öldürdüğü mutant (modülde)"): f"{f.mutants_killed} / {f.mutants_total}"
             if f.mutants_total else "-", T("Hata"): f.error} for f in a.functions])
         st.dataframe(funcs, hide_index=True, width="stretch")

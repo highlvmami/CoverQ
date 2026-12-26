@@ -6,8 +6,9 @@ Desteklenen kaynaklar:
 * **TestGenEval / TestGenEvalLite**: Hugging Face'ten indirilen ``.parquet``,
   ``.jsonl`` ya da ``.json`` dosyası. Kaynak kod ``code_src``, test kodu ``test_src``
   alanından okunur (``source``/``code`` ve ``tests``/``test`` adları da kabul edilir).
-* **67_Python_Code_Small**: ``.py`` dosyalarından oluşan klasör (ya da .zip).
-  Aynı klasördeki ``test_<ad>.py`` dosyaları o dosyanın testi kabul edilir.
+* **67_Python_Code_Small**: her hücresinde bir fonksiyon bulunan ``.xlsx`` dosyası ya da
+  ``.py`` dosyalarından oluşan klasör (.zip de olur). Klasörde ``test_<ad>.py`` dosyaları
+  o dosyanın testi kabul edilir.
 
 Dosyalar varsayılan olarak ``data/raw/<VeriSetiAdı>/`` altında aranır.
 """
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -89,8 +91,8 @@ def list_datasets() -> list[DatasetInfo]:
                     "klasörüne koyun.")
         else:
             found = folder if folder.exists() and any(folder.rglob("*.py")) else \
-                _first_file(folder, ("*.zip",))
-            hint = f".py dosyalarını (veya .zip) {folder} klasörüne koyun."
+                _first_file(folder, ("*.xlsx", "*.zip"))
+            hint = f".xlsx dosyasını (ya da .py dosyalarını / .zip) {folder} klasörüne koyun."
         out.append(DatasetInfo(name, dataset_role(name), found is not None,
                                str(found or folder), hint))
     return out
@@ -115,6 +117,47 @@ def _rows_from_file(path: Path) -> list[dict]:
         return [json.loads(line) for line in text.splitlines() if line.strip()]
     data = json.loads(text)
     return data if isinstance(data, list) else data.get("data", data.get("rows", []))
+
+
+_DEF_NAME = re.compile(r"^\s*(?:async\s+)?(?:def|class)\s+(\w+)", re.MULTILINE)
+
+
+def _cell_source(value) -> str | None:
+    """Hücredeki kodu döndürür; kod değilse ``None``. Kodu saran tek tırnaklar atılır."""
+    if not isinstance(value, str) or not _DEF_NAME.search(value.lstrip("'")):
+        return None
+    text = value.replace("\r\n", "\n")
+    if text.startswith("'"):
+        text = text[1:].rstrip()
+        text = text[:-1] if text.endswith("'") else text
+    return text.rstrip() + "\n"
+
+
+def _xlsx_rows(path: Path) -> list[tuple]:
+    from openpyxl import load_workbook
+    book = load_workbook(path, read_only=True, data_only=True)
+    try:
+        return [row for sheet in book for row in sheet.iter_rows(values_only=True)]
+    finally:
+        book.close()
+
+
+def load_xlsx_dataset(path: str | Path, limit: int | None = None) -> list[CodeSample]:
+    """Excel dosyasını yükler: her satırdaki ilk kod hücresi bir örnektir.
+
+    Başlık satırı ve kod içermeyen hücreler atlanır. Örnek adı sıra numarası ve fonksiyon
+    adından oluşur (``01_permutation``).
+    """
+    samples: list[CodeSample] = []
+    for row in _xlsx_rows(safe_path(path)):
+        source = next(filter(None, map(_cell_source, row)), None)
+        if source is None:
+            continue
+        name = _DEF_NAME.search(source).group(1)
+        samples.append(CodeSample(task_id=f"{len(samples) + 1:02d}_{name}", source=source))
+        if limit and len(samples) >= limit:
+            break
+    return samples
 
 
 def _unique_id_keys(rows: list[dict]) -> tuple[str, ...]:
@@ -193,6 +236,8 @@ def load_dataset(name: str, path: str | Path | None = None,
     path = Path(path)
     if path.is_dir() or path.suffix == ".zip":
         return load_folder_dataset(path, limit)
+    if path.suffix.lower() == ".xlsx":
+        return load_xlsx_dataset(path, limit)
     return load_table_dataset(path, limit)
 
 

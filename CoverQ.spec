@@ -38,7 +38,7 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     # matplotlib kancası yalnızca kullanılan arka uçları alır; PDF raporu için backend_pdf gerekir
-    hiddenimports=hiddenimports + ["webview", "matplotlib.backends.backend_pdf"],
+    hiddenimports=hiddenimports + ["webview", "openpyxl", "matplotlib.backends.backend_pdf"],
     excludes=["tkinter", "PyQt5", "PyQt6", "PySide2", "PySide6", "pydeck", "PIL._avif",
               "pyarrow.tests", "networkx.tests"],
     noarchive=False,

@@ -11,6 +11,7 @@ Bir örnekte oluşan hata yalnızca o satıra yazılır, koşu devam eder.
 """
 from __future__ import annotations
 
+import os
 import time
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -24,6 +25,7 @@ from core.runner import run_tests
 from evaluation.compilation import compile_check
 from evaluation.mutation import run_mutation
 from metrics.code_metrics import MetricsError, compute_metrics
+from metrics.estimate import estimate_tests, remaining_bugs
 from rl.candidates import find_function, is_instance_method, method_init, testable_targets
 from rl.executor import ExecutionError
 from rl.pipeline import generate_tests
@@ -49,6 +51,9 @@ class SampleResult:
     rl_functions: int = 0         # RL'in test üretebildiği fonksiyon sayısı
     rl_tests: int = 0
     random_tests: float = 0.0     # rastgele seçimin aynı kapsama ulaşmak için gereken test sayısı
+    optimum_tests: int = 0        # koddan tahmin edilen en az test sayısı (test üretilenler için)
+    est_bugs: float = 0.0         # Halstead tahmini hata sayısı
+    est_bugs_left: float | None = None  # üretilen testlerden sonra kalması beklenen hata sayısı
     tests_compiled: bool = False
     cover_rate: float = 0.0       # üretilen testlerle satır kapsamı (%)
     branch_rate: float = 0.0      # üretilen testlerle dal kapsamı (%)
@@ -106,6 +111,7 @@ def evaluate_sample(dataset: str, sample: CodeSample, episodes: int | None = Non
             m = compute_metrics(sample.source)
             res.functions, res.loc, res.sloc = m.functions, m.loc, m.sloc
             res.cc_avg, res.cc_max, res.mi = m.cc_avg, m.cc_max, m.mi
+            res.est_bugs = m.h_bugs
         except MetricsError as exc:
             res.error = str(exc)
 
@@ -148,6 +154,8 @@ def evaluate_sample(dataset: str, sample: CodeSample, episodes: int | None = Non
             res.status, res.error = "error", "Hiçbir fonksiyon için test üretilemedi."
             return res
         res.random_tests = round(sum(random_needed), 2)
+        estimates = estimate_tests(sample.source)
+        res.optimum_tests = sum(estimates[f].optimum for f in tested if f in estimates)
 
         test_code = "\n\n".join(parts)
         tests = {f"test_{module}.py": test_code}
@@ -171,6 +179,10 @@ def evaluate_sample(dataset: str, sample: CodeSample, episodes: int | None = Non
             else:
                 res.mutation_score = round(100 * report.score, 2)
                 res.mutants = report.total
+                # Büyük modüllerde mutantlar yalnızca test üretilen kısımdan alınır; o skor
+                # modülün tamamındaki hatalara genellenemez.
+                if report.total and lines is None:
+                    res.est_bugs_left = remaining_bugs(res.est_bugs, res.mutation_score)
     except Exception as exc:  # noqa: BLE001 - toplu koşu tek örnek yüzünden durmamalı
         res.status, res.error = "error", f"{type(exc).__name__}: {exc}"[:300]
     finally:
@@ -192,6 +204,9 @@ def evaluate_dataset(dataset: str, samples: list[CodeSample], workers: int = 4,
     results: list[SampleResult] = []
     # RL eğitimi saf Python olduğundan iş parçacıkları GIL yüzünden tek çekirdekte kalır;
     # her örnek ayrı süreçte değerlendirilir.
+    # Küme sırası süreçten sürece değişmesin: aday çalıştırma, test ve mutation adımları aynı
+    # hash tohumunu devralır, koşu aynı sonuçla yeniden üretilebilir.
+    os.environ.setdefault("PYTHONHASHSEED", "0")
     ctx = multiprocessing.get_context("spawn")
     workers = max(1, min(workers, len(samples) or 1))
     import logging

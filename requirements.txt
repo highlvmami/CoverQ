@@ -18,6 +18,7 @@ numpy>=1.26
 
 # Toplu değerlendirme ve rapor (US6)
 pandas>=2.1
+openpyxl>=3.1  # .xlsx veri setleri
 
 # Arayüz (US4)
 streamlit>=1.46

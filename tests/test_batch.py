@@ -5,7 +5,7 @@ import zipfile
 import pytest
 
 from batch.datasets import (list_datasets, load_dataset, load_folder_dataset,
-                            load_table_dataset, sample_tests)
+                            load_table_dataset, load_xlsx_dataset, sample_tests)
 from batch.evaluate import evaluate_dataset, evaluate_sample
 from batch.report import save_report, summarize
 from core.datasets import CodeSample, get_humaneval
@@ -152,3 +152,42 @@ def test_results_are_interpreted_in_paragraphs():
     broken = dict(interpret(analyze_sample(CodeSample("bozuk", "def f(:\n"))))
     assert list(broken) == ["Genel değerlendirme", "Derleme"]
     assert "derlenemedi" in broken["Derleme"]
+
+
+def _xlsx(path, rows):
+    from openpyxl import Workbook
+    book = Workbook()
+    for row in rows:
+        book.active.append(row)
+    book.save(path)
+    return path
+
+
+def test_xlsx_dataset_reads_one_function_per_row(tmp_path):
+    path = _xlsx(tmp_path / "kod.xlsx", [
+        ["Kod"],                                   # başlık satırı atlanır
+        ["'" + ABS_SRC + "'"],                     # hücreyi saran tırnaklar atılır
+        [1, "def selam():\n    return 'merhaba'"],  # kendi tırnağı korunur
+        [None],
+        ["'def bozuk(:\n    pass\n'"],
+    ])
+    samples = load_xlsx_dataset(path)
+    assert [s.task_id for s in samples] == ["01_mutlak", "02_selam", "03_bozuk"]
+    assert samples[0].source == ABS_SRC
+    assert samples[1].source.endswith("return 'merhaba'\n")
+    assert len(load_dataset("67_Python_Code_Small", path, limit=2)) == 2
+
+
+def test_estimates_in_results_and_report(tmp_path):
+    sample = CodeSample(task_id="mutlak.py", source=ABS_SRC)
+    results = evaluate_dataset("67_Python_Code_Small", [sample], workers=1, episodes=30)
+    res = results[0]
+    assert res.optimum_tests == 2
+    assert res.est_bugs > 0
+    assert res.est_bugs_left == pytest.approx(
+        res.est_bugs * (1 - res.mutation_score / 100), abs=1e-3)
+    s = summarize(results)
+    assert s["optimum_tests_avg"] == 2
+    paths = save_report(results, tmp_path / "rapor")
+    with open(paths["html"], encoding="utf-8") as fh:
+        assert "Optimum test" in fh.read()

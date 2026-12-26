@@ -26,6 +26,7 @@ from core.runner import RunResult, run_tests
 from evaluation.compilation import CompilationReport, compile_check
 from evaluation.mutation import MutationReport, run_mutation
 from metrics.code_metrics import MetricsError, ModuleMetrics, compute_metrics
+from metrics.estimate import estimate_tests, remaining_bugs
 from rl.executor import ExecutionError
 from rl.pipeline import RLRun, generate_tests
 
@@ -52,6 +53,7 @@ class FunctionResult:
     tests: int = 0
     coverage: float = 0.0        # hedef satır kapsamı (%)
     random_tests: float = 0.0    # rastgele seçimin aynı kapsam için gereken test sayısı
+    optimum_tests: int = 0       # koddan tahmin edilen en az test sayısı
     candidates: int = 0
     mutants_killed: int = 0
     mutants_total: int = 0
@@ -103,6 +105,18 @@ class FullAnalysis:
         total = self.run.passed + self.run.failed + self.run.errors
         return round(100 * self.run.passed / total, 2) if total else 0.0
 
+    @property
+    def optimum_tests(self) -> int:
+        return sum(f.optimum_tests for f in self.functions if f.tests)
+
+    @property
+    def est_bugs_left(self) -> float | None:
+        """Testlerden sonra kalması beklenen hata sayısı; mutation ölçülmediyse ``None``."""
+        if self.metrics is None or self.mutation is None or self.mutation.error \
+                or not self.mutation.total:
+            return None
+        return remaining_bugs(self.metrics.h_bugs, self.mutation_score)
+
     def score_parts(self) -> dict[str, float]:
         """Skor bileşenleri (0-100) ve ağırlıklı katkıları."""
         values = {"cover": self.cover_rate, "branch": self.branch_rate,
@@ -128,6 +142,9 @@ class FullAnalysis:
             "compilation_rate": round(100 * self.compilation.rate, 2) if self.compilation else 0.0,
             "rl_tests": self.tests,
             "random_tests": self.random_tests,
+            "optimum_tests": self.optimum_tests,
+            "est_bugs": m.h_bugs if m else None,
+            "est_bugs_left": self.est_bugs_left,
             "functions": len(self.functions),
             "own_cover_rate": self.own_run.cover_rate if self.own_run and self.own_run.ran
             else None,
@@ -190,11 +207,14 @@ def analyze_sample(sample: CodeSample, episodes: int | None = None,
     targets = _target_functions(sample)
     parts: list[str] = []
     tested: list[str] = []
+    estimates = estimate_tests(sample.source)
     for k, func in enumerate(targets):
         if callback:
             callback(2, len(STEPS), tr("RL test üretimi: {func} ({k}/{n})", func=func,
                                                 k=k + 1, n=len(targets)))
         fr = FunctionResult(func)
+        if func in estimates:
+            fr.optimum_tests = estimates[func].optimum
         try:
             run: RLRun = generate_tests(sample.source, func, episodes=episodes, verify=False,
                                         module=module)
