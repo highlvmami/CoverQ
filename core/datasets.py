@@ -24,8 +24,12 @@ class CodeSample:
 
 
 def decode_source(data: bytes) -> str:
-    """Python dosyasının baytlarını metne çevirir; Windows'un eklediği UTF-8 BOM atılır."""
-    return data.decode("utf-8-sig", errors="replace")
+    """Python dosyasının baytlarını metne çevirir.
+
+    Windows'un eklediği UTF-8 BOM atılır, satır sonları ``\\n`` yapılır.
+    """
+    text = data.decode("utf-8-sig", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def module_name(file_name: str) -> str:
