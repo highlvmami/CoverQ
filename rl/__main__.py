@@ -7,9 +7,8 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 
-from core.datasets import get_humaneval, load_source_file
+from core.datasets import get_humaneval, load_source_file, module_name
 from core.safe_path import safe_path
 from rl.pipeline import generate_tests
 
@@ -24,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.kaynak.endswith(".py"):
         sample = load_source_file(args.kaynak)
-        module = Path(args.kaynak).stem
+        module = module_name(args.kaynak)
     else:
         sample = get_humaneval(args.kaynak)
         module = "solution"

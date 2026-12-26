@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import gzip
 import json
+import keyword
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +21,23 @@ class CodeSample:
     entry_point: str | None = None
     test_code: str | None = None
     module_path: str | None = None  # gerçek projedeki yolu (ör. sklearn/utils/x.py)
+
+
+def decode_source(data: bytes) -> str:
+    """Python dosyasının baytlarını metne çevirir; Windows'un eklediği UTF-8 BOM atılır."""
+    return data.decode("utf-8-sig", errors="replace")
+
+
+def module_name(file_name: str) -> str:
+    """Dosya adından içe aktarılabilir modül adı: ``benim dosyam-1.py`` -> ``benim_dosyam_1``.
+
+    Geçerli adlar değişmez; boşluk, tire gibi karakterler alt çizgi olur, rakamla başlayan
+    adların ve Python anahtar sözcüklerinin çakışması da alt çizgiyle giderilir.
+    """
+    name = re.sub(r"\W", "_", Path(file_name).name.removesuffix(".py")) or "solution"
+    if name[0].isdigit():
+        name = f"_{name}"
+    return f"{name}_" if keyword.iskeyword(name) else name
 
 
 def humaneval_path() -> Path:
@@ -58,7 +77,7 @@ def get_humaneval(task_id: str | int) -> CodeSample:
 def load_source_file(path: str | Path) -> CodeSample:
     """Kullanıcının yüklediği tek bir .py dosyasını okur."""
     path = safe_path(path)
-    return CodeSample(task_id=path.name, source=path.read_text(encoding="utf-8"))
+    return CodeSample(task_id=path.name, source=decode_source(path.read_bytes()))
 
 
 def humaneval_pytest(sample: CodeSample, module: str = "solution") -> str:

@@ -16,10 +16,9 @@ import time
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, replace
-from pathlib import Path
 
 from batch.datasets import absolutize_imports, sample_tests
-from core.datasets import CodeSample
+from core.datasets import CodeSample, module_name
 from core.logger import get_logger
 from core.runner import run_tests
 from evaluation.compilation import compile_check
@@ -70,7 +69,7 @@ class SampleResult:
 
 
 def _module_name(sample: CodeSample) -> str:
-    return Path(sample.task_id).stem if sample.task_id.endswith(".py") else "solution"
+    return module_name(sample.task_id) if sample.task_id.endswith(".py") else "solution"
 
 
 def _target_functions(sample: CodeSample) -> list[str]:

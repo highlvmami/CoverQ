@@ -23,7 +23,7 @@ from pathlib import Path
 
 from core.safe_path import safe_path
 from core.config import Config
-from core.datasets import CodeSample, humaneval_pytest, load_humaneval
+from core.datasets import CodeSample, decode_source, humaneval_pytest, load_humaneval
 
 _SOURCE_KEYS = ("code_src", "source", "code", "src")
 _TEST_KEYS = ("test_src", "tests", "test", "test_code")
@@ -112,7 +112,7 @@ def _rows_from_file(path: Path) -> list[dict]:
     if path.suffix == ".parquet":
         import pandas as pd
         return pd.read_parquet(path).to_dict(orient="records")
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")
     if path.suffix == ".jsonl":
         return [json.loads(line) for line in text.splitlines() if line.strip()]
     data = json.loads(text)
@@ -205,11 +205,10 @@ def load_folder_dataset(path: str | Path, limit: int | None = None) -> list[Code
         with zipfile.ZipFile(path) as zf:
             for name in zf.namelist():
                 if name.endswith(".py") and "__MACOSX" not in name:
-                    files[name] = zf.read(name).decode("utf-8", errors="replace")
+                    files[name] = decode_source(zf.read(name))
     else:
         for file in sorted(path.rglob("*.py")):
-            files[file.relative_to(path).as_posix()] = file.read_text(encoding="utf-8",
-                                                                       errors="replace")
+            files[file.relative_to(path).as_posix()] = decode_source(file.read_bytes())
     samples: list[CodeSample] = []
     for name, source in sorted(files.items()):
         stem = Path(name).name
